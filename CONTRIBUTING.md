@@ -29,15 +29,14 @@ By participating in this project, you agree to abide by basic open-source commun
   - Flash Size: **16MB (128Mb)**
   - Partition Scheme: **16M Flash (3MB APP/9MB FATFS)**
 
-### PlatformIO
-A platformio.ini is provided for VSCode/PlatformIO users. It automatically resolves dependencies and fetches the correct ESP32 Arduino 3.x core environment.
+### Arduino CLI & Pre-Push Security Gate
+Build and verify using `arduino-cli` (`esp32:3.3.12`, `app3M_fat9M_16MB` partition scheme). Before pushing changes, run the repository secret scanner (`python scripts/check_secrets.py`) and install local pre-push hooks (`python scripts/install_git_hooks.py`).
 
 ## Coding Standards
 
 - **RTOS Tasks:** Long-running operations MUST be placed in dedicated FreeRTOS tasks (Core 0 for Sensors/SD, Core 1 for LVGL UI).
 - **LVGL Thread Safety:** Any interaction with the LVGL UI outside of lv_timer_handler must be wrapped in mfs_lvgl_lock() and mfs_lvgl_unlock().
-- **Heap Allocations:** Avoid dynamic memory allocation (malloc, 
-ew) inside hot paths (e.g. 400Hz sensor read loops). Use stack allocation or statically sized buffers to prevent fragmentation.
+- **Heap Allocations:** Avoid dynamic memory allocation (malloc, new) inside hot paths (e.g. 400Hz sensor read loops). Use stack allocation or statically sized buffers to prevent fragmentation.
 - **Versioning:** Any modification to code should bump the FIRMWARE_VERSION in user_config.h per SemVer rules (Major.Minor.Patch).
 
 ## Reporting Bugs

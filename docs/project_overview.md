@@ -2,7 +2,7 @@
 
 **Document Version:** `v1.7.0`
 **Last Updated:** December 14, 2026
-**Firmware Target:** `v6.2.0` (`Field_Instrument_Core v1.4.0`; standalone snapshot tagged `v5.1.15`)
+**Firmware Target:** `v6.2.1` (`Field_Instrument_Core v1.4.0`; standalone snapshot tagged `v5.1.15`)
 **Python Ecosystem Target:** `v1.1.1`
 
 This document serves as the master source of truth for the Magnetic Field Scanner project. It details the mechanical assembly, electrical wiring, pinouts, firmware architecture, critical pitfalls to avoid in future development, and the roadmap for upcoming features.
@@ -74,7 +74,7 @@ This permanently locks the Quaternions to True Magnetic North for accurate post-
 
 ## 3. Wiring & Pinout Assignments
 
-![MFS Wiring Diagram](electrical/wiring/MFS_Wiring_Diagram.png)
+![MFS Wiring Diagram](schematics/wiring/MFS_Wiring_Diagram.png)
 
 ### CRITICAL HARDWARE NOTE: I2C Pull-Up Resistors
 * **The RM3100 breakout boards DO NOT have built-in I2C pull-up resistors.**
@@ -84,7 +84,7 @@ This permanently locks the Quaternions to True Magnetic North for accurate post-
 ### CAT6 Wire Harness & Color Coding
 The internal harness from the Waveshare board to the sensor array utilizes a standard CAT6 twisted-pair cable. It perfectly allocates all 8 wires to support three RM3100 sensors while maximizing electrical integrity over the 48" run.
 
-For the full visual diagram, reference the spreadsheet: docs/electrical/Cable_Color_Code.xlsx.
+For the full visual diagram, reference the spreadsheet: `docs/schematics/wiring/Cable_Color_Code.xlsx`.
 
 | Component / Function | ESP32 Pin | CAT6 Color | Twisted Pair Strategy (Signal Integrity) |
 | :--- | :--- | :--- | :--- |

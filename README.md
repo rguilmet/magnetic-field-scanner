@@ -2,8 +2,9 @@
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 [![Firmware](https://img.shields.io/badge/Firmware-v6.2.1-green.svg)]()
+[![Core](https://img.shields.io/badge/Field__Instrument__Core-v1.4.0-blue.svg)]()
 [![Platform](https://img.shields.io/badge/Platform-ESP32--S3-orange.svg)]()
-[![Build](https://img.shields.io/badge/Build-Arduino%20|%20PlatformIO-lightgrey.svg)]()
+[![Build](https://img.shields.io/badge/Build-Arduino%20CLI-lightgrey.svg)]()
 
 A professional-grade, open-source spatial magnetic gradiometer designed to detect buried ferromagnetic anomalies (property pins, pipes, UXO) by isolating highly localized magnetic gradients from the Earth's background magnetic field.
 
@@ -38,7 +39,7 @@ Powered by an ESP32-S3 and utilizing dual PNI RM3100 magneto-inductive sensors, 
 * **Display:** 172x640 QSPI LCD with capacitive touch.
 * **Audio Codec:** ES8311 / ES7210 via I2S for audio feedback.
 * **Storage:** External SPI SD Card + Internal FFat (Flash).
-* **Wiring:** See the [MFS Wiring Diagram](docs/electrical/wiring/MFS_Wiring_Diagram.png).
+* **Wiring:** See the [MFS Wiring Diagram](docs/schematics/wiring/MFS_Wiring_Diagram.png).
 * **RTC:** PCF85063 for precise timestamping.
 * **I/O Expander:** TCA9554 to offload static control pins (Backlight, Resets) and free up high-speed GPIO.
 

@@ -47,7 +47,7 @@ This completes the three-instrument rollout (`DPM` -> `RTK_Rover` -> `MFS`) onto
 4. **VFS-Backed SD Free/Total via `fic_fs_get_space_bytes("/sdcard", ...)`:** Mount SPI SD explicitly at `"/sdcard"` (`SD.begin(MFS_PIN_SD_CS, SPI, 4000000, "/sdcard")`, setting `sd_h.vfs_mount_path = "/sdcard"` and `wcfg.primary_vfs_path = "/sdcard"`) and query SD capacity strictly via `Field_Instrument_Core v1.3.2` `fic_fs_get_space_bytes("/sdcard", &tot_b, &free_b)` (`esp_vfs_fat_info`) rather than `SD.totalBytes()`/`SD.usedBytes()` (or `SD_MMC.totalBytes()`/`usedBytes()`), feeding boot logs, `sd_free_mb_cb` (`64 MB` pause guard), `HEALTH`/`STATUS`, `take_screenshot_to_sd()` `free_kb_cb`, and Tile 1 SD Free/Total UI.
 
 ### 1.4 Mandatory Pre-Flight Reading List (Workspace Relative Paths)
-1. **Rules & Continuity:** `AGENTS.md`, `Magnetic_Field_Scanner/GEMINI.md`, `Magnetic_Field_Scanner/docs/session_handoff.md`
+1. **Rules & Continuity:** `AGENTS.md`, `Magnetic_Field_Scanner/GEMINI.md`, `Magnetic_Field_Scanner/.agents/session_handoff.md`
 2. **Core Specification:** `libraries/Field_Instrument_Core/docs/fic_observability_remote_control.md` (`v1.1` & Section 7 Adoption Checklist)
 3. **Reference Implementations (`v1.3.2`):**
    * `RTK_Rover/src/diag/rover_diag.{h,cpp}`
@@ -171,7 +171,7 @@ This completes the three-instrument rollout (`DPM` -> `RTK_Rover` -> `MFS`) onto
 
 ### Phase 1.5 -- `60 s` Aggregated KPIs (`FIC_LOG_AGG`), Build/`DRAM0` Gate, Live `COM7` Verification & `v6.1.0` Release
 **Model / Effort:** `Orchestrator Neon (Medium)` (or `claude-sonnet-5-5`) | **Escalate (2-strike):** `Orchestrator Neon (High)` -> `Orchestrator Carbon` / `Orchestrator Opus` *(pause with a reverse `[MODEL / EFFORT CHECKPOINT]` banner if any live `COM7` gate fails twice or exposes a mutex/heap/stack fault)*  
-**Primary Targets:** `Magnetic_Field_Scanner.ino`, `CHANGELOG.md`, `README.md`, `docs/project_overview.md`, `docs/user_manual.md`, `docs/session_handoff.md`, `libraries/Field_Instrument_Core/docs/fic_observability_remote_control.md`, `COM7` + `fic_debug_cli.py`
+**Primary Targets:** `Magnetic_Field_Scanner.ino`, `CHANGELOG.md`, `README.md`, `docs/project_overview.md`, `docs/user_manual.md`, `.agents/session_handoff.md`, `libraries/Field_Instrument_Core/docs/fic_observability_remote_control.md`, `COM7` + `fic_debug_cli.py`
 
 1. **`60 s` Aggregated KPIs (`FIC_LOG_AGG`):**
    * Maintain `FicStatAgg_t` accumulators (`s_agg_dram_60s`, `s_agg_nt_60s`) plus per-window `slew_drops` and `drdy_timeouts` counters, emitting once every `60 s` on `loop()`:
@@ -194,7 +194,7 @@ This completes the three-instrument rollout (`DPM` -> `RTK_Rover` -> `MFS`) onto
        * With `remote_cmd_enabled=true` + token: confirm HTTP `401` on bad/missing `X-FIC-Token`, HTTP `200` on valid token, visible `2 px` magenta perimeter frame + top-right `REM` pill flash without overlapping `y = 20` tile titles, then restore `remote_cmd_enabled=false`.
      * **Gate M4 (`60 s` `FIC_LOG_AGG` & Audio Continuity):** Wait `>= 65 s` and confirm `AGG` record appears cleanly in `LOGDUMP` and `/logs/session_*.log`, while continuous ES8311 audio remains crisp and unchopped across tile switches and Wi-Fi HTTP traffic.
 4. **Tiered Minor Release Sync (`v6.1.0`) & Git Push:**
-   * Synchronize `CHANGELOG.md`, `README.md`, `docs/project_overview.md`, `docs/user_manual.md`, `docs/session_handoff.md`, and mark Plan 1 `COMPLETE` with verification results (and update status row in `libraries/Field_Instrument_Core/docs/fic_observability_remote_control.md`).
+   * Synchronize `CHANGELOG.md`, `README.md`, `docs/project_overview.md`, `docs/user_manual.md`, `.agents/session_handoff.md`, and mark Plan 1 `COMPLETE` with verification results (and update status row in `libraries/Field_Instrument_Core/docs/fic_observability_remote_control.md`).
    * Atomic Git commit & push (`v6.1.0: Adopt Field_Instrument_Core v1.3.2 FICLOG L1, device life, CLI router & virtual UI`).
 
 ### Verification Results (`v6.1.0`, December 13, 2026)

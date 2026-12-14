@@ -1,0 +1,23 @@
+{
+  "wifi_ssid": "Your_SSID",
+  "wifi_password": "Your_PASSWORD",
+  "ntp_enabled": true,
+  "cycle_count": 1600,
+  "is_muted": false,
+  "audio_gain": 65,
+  "waveform": 0,
+  "tare_offset": [0.0, 0.0, 0.0],
+  "ref_cal_matrix": [
+    [1.0, 0.0, 0.0],
+    [0.0, 1.0, 0.0],
+    [0.0, 0.0, 1.0]
+  ],
+  "tip_cal_matrix": [
+    [1.0, 0.0, 0.0],
+    [0.0, 1.0, 0.0],
+    [0.0, 0.0, 1.0]
+  ],
+  "enable_sd_session_log": false,
+  "remote_cmd_enabled": false,
+  "remote_cmd_token": ""
+}

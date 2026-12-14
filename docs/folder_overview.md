@@ -29,7 +29,7 @@ To make this a top-tier Hackaday project, the repository provides a complete pat
 * Includes all links and specs for: Waveshare ESP32-S3-Touch-LCD (3.49/4.3), PNI RM3100 breakout boards, Fiberglass rods, 4.7K resistors, battery, and wire.
 
 ### B. The Wiring Diagram
-* The `docs/electrical/wiring/` folder contains the official wiring diagrams (`MFS_Wiring_Diagram.png`) and cable color codes.
+* The `docs/schematics/wiring/` folder contains the official wiring diagrams (`MFS_Wiring_Diagram.png`) and cable color codes.
 * This fulfills a critical requirement for open-source electrical replication.
 
 ## 4. Recommended Photography (For Hackaday / README)
@@ -55,7 +55,7 @@ To make this a top-tier Hackaday project, the repository provides a complete pat
 - [x] Complete Mechanical Asset Library (`docs/mechanical/`)
 - [x] Curated Manufacturer Datasheets & Articles ([`Field_Instrument_Reference`](https://github.com/rguilmet/field-instrument-reference))
 - [x] Complete hardware Bill of Materials (`docs/project_bom.md`)
-- [x] Electrical Wiring Diagram (`docs/electrical/wiring/`)
+- [x] Electrical Wiring Diagram (`docs/schematics/wiring/`)
 - [x] Hero Photography (`Display View` and `Side View`)
 - [x] UI in Action Photography (`Main Screen` RAW/TARE/AUTO shots)
 - [x] Internal Assembly Photography ("Guts" and annotated I2C Hack shots)
