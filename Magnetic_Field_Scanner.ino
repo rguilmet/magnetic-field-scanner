@@ -656,6 +656,9 @@ static void mfs_button_pwr_task(void* arg)
             if (is_vbatpowerflag && io_expander != NULL)
             {
                 is_vbatpowerflag = false;
+                FIC_LOG_EVT(FIC_CAT_APP5, "pwr_off=BUTTON");
+                mfs_pre_reboot_flush();
+                fic_log_ctrl_deactivate_sd();
                 if (fic_i2c_lock(250)) {
                     ESP_ERROR_CHECK(esp_io_expander_set_level(io_expander, MFS_EXIO_PIN_SYS_EN, 0));
                     fic_i2c_unlock();
@@ -979,10 +982,12 @@ void setup() {
 
     FicLvglDisplayCfg_t disp_cfg;
     fic_lvgl_cfg_from_board(&s_board_cfg, &disp_cfg);
-    disp_cfg.task_stack_size   = LVGL_TASK_STACK_SIZE;
-    disp_cfg.task_priority     = FIC_PRIO_LVGL;
-    disp_cfg.init_backlight_cb = init_backlight_pwm;
-    disp_cfg.create_ui_cb      = create_detector_ui;
+    disp_cfg.task_stack_size      = LVGL_TASK_STACK_SIZE;
+    disp_cfg.task_priority        = FIC_PRIO_LVGL;
+    disp_cfg.init_backlight_cb    = init_backlight_pwm;
+    disp_cfg.create_ui_cb         = create_detector_ui;
+    disp_cfg.log_printf_cb        = mfs_printf;
+    disp_cfg.touch_log_enabled_cb = mfs_touch_log_enabled;
     fic_lvgl_port_init(&disp_cfg);
 
     fic_web_portal_start(); // Auto-start Wi-Fi on boot
@@ -1009,7 +1014,7 @@ void setup() {
     button_Init();
 
     // Power tasks (Core 1 UI & power tier, matching unified FIC priority contract)
-    xTaskCreatePinnedToCore(mfs_button_pwr_task, "mfs_button_pwr_task", 4 * 1024, NULL, FIC_PRIO_UI_FEED, &s_pwr_task_h, FIC_CORE_UI);
+    xTaskCreatePinnedToCore(mfs_button_pwr_task, "mfs_button_pwr_task", 6 * 1024, NULL, FIC_PRIO_UI_FEED, &s_pwr_task_h, FIC_CORE_UI);
     xTaskCreatePinnedToCore(power_Test, "power_Test", 4 * 1024, NULL, FIC_PRIO_UI_FEED, NULL, FIC_CORE_UI);
 
     FIC_LOG_EVT(FIC_CAT_APP0, "rm3100_init=START");
@@ -1030,6 +1035,7 @@ void setup() {
                (unsigned)heap_caps_get_free_size(MALLOC_CAP_DMA),
                (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024U));
 
+    (void)fic_device_life_commit_nvs();
     xTaskCreatePinnedToCore(task_sensor_read, "SensorTask", 6144, NULL, FIC_PRIO_UI_FEED, &s_sensor_task_h, FIC_CORE_ACQ);
     xTaskCreatePinnedToCore(task_audio_alert, "AudioTask", 6144, NULL, FIC_PRIO_AUDIO, &s_audio_task_h, FIC_CORE_UI);
     xTaskCreatePinnedToCore(task_display_update, "DisplayTask", 8192, NULL, FIC_PRIO_UI_FEED, &s_display_task_h, FIC_CORE_UI);
@@ -1038,7 +1044,7 @@ void setup() {
     {
         uint64_t tot_b = 0ULL;
         uint64_t free_b = 0ULL;
-        bool sp_ok = mfs_sd_get_space_bytes(&tot_b, &free_b);
+        bool sp_ok = mfs_sd_get_space_bytes_locked(&tot_b, &free_b);
         mfs_ui_set_sd_space(sd_card_mounted,
                             sp_ok ? (uint32_t)(free_b / (1024ULL * 1024ULL)) : 0U,
                             sp_ok ? (uint32_t)(tot_b / (1024ULL * 1024ULL)) : 0U);
@@ -1089,11 +1095,11 @@ void loop() {
         fic_stat_agg_push(&s_agg_dram_60s, (float)dram_free);
         fic_stat_agg_push(&s_agg_nt_60s, t.nt);
 
-        if (s_last_sd_ui_ms == 0U || (uint32_t)(life_now_ms - s_last_sd_ui_ms) >= 10000U) {
+        if (s_last_sd_ui_ms == 0U || (uint32_t)(life_now_ms - s_last_sd_ui_ms) >= 60000U) {
             s_last_sd_ui_ms = life_now_ms;
             uint64_t tot_b = 0ULL;
             uint64_t free_b = 0ULL;
-            bool sp_ok = mfs_sd_get_space_bytes(&tot_b, &free_b);
+            bool sp_ok = mfs_sd_get_space_bytes_locked(&tot_b, &free_b);
             mfs_ui_set_sd_space(sd_card_mounted,
                                 sp_ok ? (uint32_t)(free_b / (1024ULL * 1024ULL)) : 0U,
                                 sp_ok ? (uint32_t)(tot_b / (1024ULL * 1024ULL)) : 0U);

@@ -30,6 +30,7 @@ extern "C" void mfs_pre_reboot_flush(void);
 
 static bool s_log_inited = false;
 static volatile uint32_t s_last_remote_cmd_rx_ms = 0U;
+static volatile bool s_touch_dbg_enabled = false;
 static MfsTaskHandles_t s_tasks = {};
 static portMUX_TYPE s_telem_mux = portMUX_INITIALIZER_UNLOCKED;
 static MfsLiveTelemetry_t s_telem = {};
@@ -42,6 +43,26 @@ extern "C" bool mfs_sd_get_space_bytes(uint64_t *total_bytes_out, uint64_t *free
         return false;
     }
     return fic_fs_get_space_bytes("/sdcard", total_bytes_out, free_bytes_out);
+}
+
+extern "C" bool mfs_sd_get_space_bytes_locked(uint64_t *total_bytes_out, uint64_t *free_bytes_out)
+{
+    if (!sd_card_mounted) {
+        return false;
+    }
+    if (log_mux && xSemaphoreTake(log_mux, pdMS_TO_TICKS(50)) != pdTRUE) {
+        return false;
+    }
+    bool ok = mfs_sd_get_space_bytes(total_bytes_out, free_bytes_out);
+    if (log_mux) {
+        xSemaphoreGive(log_mux);
+    }
+    return ok;
+}
+
+extern "C" bool mfs_touch_log_enabled(void)
+{
+    return s_touch_dbg_enabled;
 }
 
 // Called by fic_log_sd.cpp while log_mux is already held; never re-take log_mux here.
@@ -221,7 +242,7 @@ static size_t mfs_health_ext_json_cb(char *out, size_t out_sz)
 
     uint64_t tot_b = 0ULL;
     uint64_t free_b = 0ULL;
-    bool sp_ok = mfs_sd_get_space_bytes(&tot_b, &free_b);
+    bool sp_ok = mfs_sd_get_space_bytes_locked(&tot_b, &free_b);
     uint32_t sd_free_mb = sp_ok ? (uint32_t)(free_b / (1024ULL * 1024ULL)) : 0U;
     uint32_t sd_tot_mb  = sp_ok ? (uint32_t)(tot_b / (1024ULL * 1024ULL)) : 0U;
 
@@ -384,7 +405,7 @@ static bool ext_cmd_status(const char *args, char *out, size_t out_sz)
 
     uint64_t tot_b = 0ULL;
     uint64_t free_b = 0ULL;
-    bool sp_ok = mfs_sd_get_space_bytes(&tot_b, &free_b);
+    bool sp_ok = mfs_sd_get_space_bytes_locked(&tot_b, &free_b);
 
     char tasks_buf[160] = "";
     (void)mfs_tasks_hwm_cb(tasks_buf, sizeof(tasks_buf));
@@ -628,6 +649,25 @@ static bool ext_cmd_tile(const char *args, char *out, size_t out_sz)
     return true;
 }
 
+static bool ext_cmd_touchdbg(const char *args, char *out, size_t out_sz)
+{
+    if (!args || args[0] == '\0') {
+        snprintf(out, out_sz, "touchdbg=%s", s_touch_dbg_enabled ? "ON" : "OFF");
+        return true;
+    }
+    if (strcasecmp(args, "ON") == 0 || strcmp(args, "1") == 0) {
+        s_touch_dbg_enabled = true;
+    } else if (strcasecmp(args, "OFF") == 0 || strcmp(args, "0") == 0) {
+        s_touch_dbg_enabled = false;
+    } else {
+        snprintf(out, out_sz, "usage: TOUCHDBG [ON|OFF]");
+        return false;
+    }
+    FIC_LOG_EVT(FIC_CAT_DISP, "touch_dbg=%d", s_touch_dbg_enabled ? 1 : 0);
+    snprintf(out, out_sz, "touchdbg=%s", s_touch_dbg_enabled ? "ON" : "OFF");
+    return true;
+}
+
 static const FicCmdDef_t kMfsExtCmds[] = {
     { "STATUS",    "STATUS",                                                ext_cmd_status },
     { "MAG",       "MAG",                                                   ext_cmd_mag },
@@ -639,6 +679,7 @@ static const FicCmdDef_t kMfsExtCmds[] = {
     { "CSVSTREAM", "CSVSTREAM [ON|OFF]",                                    ext_cmd_csvstream },
     { "WIFI",      "WIFI [ON|OFF]",                                         ext_cmd_wifi },
     { "TILE",      "TILE <0..2|MAIN|SYS|CAL>",                              ext_cmd_tile },
+    { "TOUCHDBG",  "TOUCHDBG [ON|OFF]",                                     ext_cmd_touchdbg },
 };
 
 static bool ui_act_next(const char *a, char *out, size_t sz)

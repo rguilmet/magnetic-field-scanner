@@ -108,6 +108,9 @@ static void switch_to_tile_locked(uint8_t idx, lv_anim_enable_t anim) {
     if (!main_tv || idx >= 3U) return;
     lv_obj_t * tiles[3] = { mfs_tile_main, mfs_tile_sys, mfs_tile_cal };
     if (tiles[idx]) {
+        if (idx != s_active_tile_col) {
+            FIC_LOG_EVT(FIC_CAT_DISP, "tile=%u;src=CMD", (unsigned)idx);
+        }
         s_active_tile_col = idx;
         lv_tileview_set_tile(main_tv, tiles[idx], anim);
         fic_device_life_note_tile(idx);
@@ -147,6 +150,7 @@ static void main_tv_changed_cb(lv_event_t * e) {
     if (col != s_active_tile_col) {
         s_active_tile_col = col;
         fic_device_life_note_tile(col);
+        FIC_LOG_EVT(FIC_CAT_DISP, "tile=%u;src=TOUCH", (unsigned)col);
     }
 }
 
@@ -186,7 +190,7 @@ static void apply_bright_locked(int32_t percent) {
     mark_settings_dirty();
 }
 
-static void apply_scan_locked(int32_t arg) {
+static void apply_scan_locked(int32_t arg, const char *src) {
     if (!mfs_scan_btn || !mfs_scan_label) return;
     bool cur = lv_obj_has_state(mfs_scan_btn, LV_STATE_CHECKED);
     bool next = (arg < 0) ? !cur : (arg != 0);
@@ -198,9 +202,10 @@ static void apply_scan_locked(int32_t arg) {
         lv_label_set_text(mfs_scan_label, LV_SYMBOL_PAUSE);
     }
     toggle_scanning(next);
+    FIC_LOG_EVT(FIC_CAT_APP0, "scan=%d;src=%s", next ? 1 : 0, src ? src : "UI");
 }
 
-static void apply_mute_locked(int32_t arg) {
+static void apply_mute_locked(int32_t arg, const char *src) {
     if (!mfs_mute_btn || !mfs_mute_label) return;
     bool next = (arg < 0) ? !current_settings.is_muted : (arg != 0);
     current_settings.is_muted = next;
@@ -213,9 +218,10 @@ static void apply_mute_locked(int32_t arg) {
     }
     toggle_mute(next);
     mark_settings_dirty();
+    FIC_LOG_EVT(FIC_CAT_APP3, "mute=%d;src=%s", next ? 1 : 0, src ? src : "UI");
 }
 
-static void apply_wave_locked(int32_t arg) {
+static void apply_wave_locked(int32_t arg, const char *src) {
     uint8_t next = (arg < 0) ? (uint8_t)((current_settings.audio_waveform + 1U) % 4U) : (uint8_t)(arg % 4);
     current_settings.audio_waveform = next;
     if (mfs_wave_label) {
@@ -225,9 +231,10 @@ static void apply_wave_locked(int32_t arg) {
         else lv_label_set_text(mfs_wave_label, "GCM");
     }
     mark_settings_dirty();
+    FIC_LOG_EVT(FIC_CAT_APP3, "wave=%u;src=%s", (unsigned)next, src ? src : "UI");
 }
 
-static void apply_tare_locked(int32_t arg) {
+static void apply_tare_locked(int32_t arg, const char *src) {
     int next = (arg < 0) ? ((main_tare_state + 1) % 3) : (int)(arg % 3);
     if (next == 1) {
         current_settings.auto_tare_on = false;
@@ -253,9 +260,10 @@ static void apply_tare_locked(int32_t arg) {
         if (mfs_tare_label) lv_label_set_text(mfs_tare_label, "RAW");
         if (mfs_tare_btn) lv_obj_set_style_bg_color(mfs_tare_btn, lv_palette_main(LV_PALETTE_BLUE), 0);
     }
+    FIC_LOG_EVT(FIC_CAT_APP1, "tare_mode=%d;src=%s", next, src ? src : "UI");
 }
 
-static void apply_cc_locked(int32_t arg) {
+static void apply_cc_locked(int32_t arg, const char *src) {
     uint16_t c = current_settings.cycle_count;
     if (arg < 0) {
         if (c < 200) c = 200;
@@ -278,6 +286,7 @@ static void apply_cc_locked(int32_t arg) {
     update_cc_btn_color(mfs_cc_btn, c);
     mark_settings_dirty();
     set_rm3100_cycle_count(c);
+    FIC_LOG_EVT(FIC_CAT_APP0, "cc_req=%u;src=%s", (unsigned)c, src ? src : "UI");
 }
 
 static void apply_log_locked(int32_t arg) {
@@ -328,16 +337,16 @@ static void apply_cal_locked(int32_t arg) {
 
 static void apply_ui_action_locked(MfsUiAction_t act, int32_t arg) {
     switch (act) {
-        case MFS_UI_ACT_SCAN:   apply_scan_locked(arg);   break;
-        case MFS_UI_ACT_MUTE:   apply_mute_locked(arg);   break;
-        case MFS_UI_ACT_WAVE:   apply_wave_locked(arg);   break;
-        case MFS_UI_ACT_TARE:   apply_tare_locked(arg);   break;
-        case MFS_UI_ACT_CC:     apply_cc_locked(arg);     break;
-        case MFS_UI_ACT_LOG:    apply_log_locked(arg);    break;
-        case MFS_UI_ACT_CAL:    apply_cal_locked(arg);    break;
-        case MFS_UI_ACT_VOL:    apply_vol_locked(arg);    break;
-        case MFS_UI_ACT_GAIN:   apply_gain_locked(arg);   break;
-        case MFS_UI_ACT_BRIGHT: apply_bright_locked(arg); break;
+        case MFS_UI_ACT_SCAN:   apply_scan_locked(arg, "CMD");   break;
+        case MFS_UI_ACT_MUTE:   apply_mute_locked(arg, "CMD");   break;
+        case MFS_UI_ACT_WAVE:   apply_wave_locked(arg, "CMD");   break;
+        case MFS_UI_ACT_TARE:   apply_tare_locked(arg, "CMD");   break;
+        case MFS_UI_ACT_CC:     apply_cc_locked(arg, "CMD");     break;
+        case MFS_UI_ACT_LOG:    apply_log_locked(arg);           break;
+        case MFS_UI_ACT_CAL:    apply_cal_locked(arg);           break;
+        case MFS_UI_ACT_VOL:    apply_vol_locked(arg);           break;
+        case MFS_UI_ACT_GAIN:   apply_gain_locked(arg);          break;
+        case MFS_UI_ACT_BRIGHT: apply_bright_locked(arg);        break;
         default: break;
     }
 }
@@ -392,22 +401,22 @@ static void gain_slider_event_cb(lv_event_t * e) {
 static void scan_btn_event_cb(lv_event_t * e) {
     (void)e;
     bool next = !lv_obj_has_state(mfs_scan_btn, LV_STATE_CHECKED);
-    apply_scan_locked(next ? 1 : 0);
+    apply_scan_locked(next ? 1 : 0, "UI");
 }
 
 static void wave_btn_event_cb(lv_event_t * e) {
     (void)e;
-    apply_wave_locked(-1);
+    apply_wave_locked(-1, "UI");
 }
 
 static void mute_btn_event_cb(lv_event_t * e) {
     (void)e;
-    apply_mute_locked(-1);
+    apply_mute_locked(-1, "UI");
 }
 
 static void cycle_count_event_cb(lv_event_t * e) {
     (void)e;
-    apply_cc_locked(-1);
+    apply_cc_locked(-1, "UI");
 }
 
 static void log_btn_event_cb(lv_event_t * e) {
@@ -459,7 +468,7 @@ void show_calibration_result_msg(bool success) {
 
 static void main_tare_btn_event_cb(lv_event_t * e) {
     (void)e;
-    apply_tare_locked(-1);
+    apply_tare_locked(-1, "UI");
 }
 
 static void start_cal_event_cb(lv_event_t * e) {

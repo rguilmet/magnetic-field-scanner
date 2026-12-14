@@ -35,6 +35,8 @@ typedef struct {
 void     mfs_diag_early_init(void);
 int      mfs_printf(const char *fmt, ...);
 bool     mfs_sd_get_space_bytes(uint64_t *total_bytes_out, uint64_t *free_bytes_out);
+bool     mfs_sd_get_space_bytes_locked(uint64_t *total_bytes_out, uint64_t *free_bytes_out);
+bool     mfs_touch_log_enabled(void);
 void     mfs_diag_sync_tz(void);
 void     mfs_diag_note_boot_rtc_sync(void);
 void     mfs_note_remote_cmd_rx(void);
