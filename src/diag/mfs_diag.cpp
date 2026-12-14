@@ -23,6 +23,8 @@ extern volatile float current_audio_gain;
 extern uint16_t current_cycle_count;
 extern volatile bool is_calibrating;
 extern volatile float current_battery_voltage;
+extern volatile uint8_t current_battery_pct;
+extern volatile bool current_battery_usb;
 
 fs::FS& get_active_fs();
 extern "C" bool mfs_take_screenshot_to(char *out_path, size_t out_path_sz);
@@ -251,7 +253,7 @@ static size_t mfs_health_ext_json_cb(char *out, size_t out_sz)
         "{\"nt\":%.2f,\"mag\":%.1f,\"trueZ\":%.2f,\"az\":%.1f,\"el\":%.1f,\"pin\":%d,"
         "\"cc\":%u,\"scan\":%d,\"tare\":\"%s\",\"auto_tare\":%d,"
         "\"mute\":%d,\"vol\":%u,\"gain\":%u,\"wave\":\"%s\","
-        "\"cal\":%d,\"csv_log\":%d,\"bat_v\":%.2f,"
+        "\"cal\":%d,\"csv_log\":%d,\"bat_v\":%.2f,\"bat_pct\":%u,\"bat_usb\":%d,"
         "\"sd\":%d,\"sd_free_mb\":%lu,\"sd_tot_mb\":%lu,"
         "\"wifi\":%d,\"ap\":%d,\"rem\":%d,\"slew_drops\":%lu,\"drdy_to\":%lu}",
         (double)t.nt,
@@ -271,6 +273,8 @@ static size_t mfs_health_ext_json_cb(char *out, size_t out_sz)
         is_calibrating ? 1 : 0,
         mfs_is_csv_logging() ? 1 : 0,
         (double)t.bat_v,
+        (unsigned)current_battery_pct,
+        current_battery_usb ? 1 : 0,
         sd_card_mounted ? 1 : 0,
         (unsigned long)sd_free_mb,
         (unsigned long)sd_tot_mb,
@@ -415,7 +419,7 @@ static bool ext_cmd_status(const char *args, char *out, size_t out_sz)
         "[STATUS] FW=%s FIC=v%s up=%lus I2C0_err=%lu I2C1_err=%lu tile=%u\n"
         "[MAG] nT=%.2f mag=%.1f trueZ=%.2f az=%.1f el=%.1f pin=%d cc=%u scan=%d tare=%s\n"
         "[AUDIO] mute=%d vol=%u gain=%u wave=%s | cal=%d csv=%d\n"
-        "[PWR/IO] VBAT=%.2fV SD=%d (%llu/%llu MB) WIFI=%d AP=%d REM=%d slew=%lu drdy_to=%lu\n"
+        "[PWR/IO] VBAT=%.2fV (%u%%%s) SD=%d (%llu/%llu MB) WIFI=%d AP=%d REM=%d slew=%lu drdy_to=%lu\n"
         "[MEM] DRAM0 free=%lu B (largest=%lu B) | PSRAM free=%lu B\n"
         "[STACK] %s",
         MFS_FIRMWARE_VERSION, FIC_CORE_VERSION_STR, (unsigned long)(millis() / 1000U),
@@ -427,7 +431,7 @@ static bool ext_cmd_status(const char *args, char *out, size_t out_sz)
         is_muted ? 1 : 0, (unsigned)current_settings.volume, (unsigned)current_settings.audio_gain,
         wave_name_str(current_settings.audio_waveform),
         is_calibrating ? 1 : 0, mfs_is_csv_logging() ? 1 : 0,
-        (double)t.bat_v, sd_card_mounted ? 1 : 0,
+        (double)t.bat_v, (unsigned)current_battery_pct, current_battery_usb ? ",USB" : "", sd_card_mounted ? 1 : 0,
         (unsigned long long)(sp_ok ? (free_b / (1024ULL * 1024ULL)) : 0ULL),
         (unsigned long long)(sp_ok ? (tot_b / (1024ULL * 1024ULL)) : 0ULL),
         fic_web_portal_is_active() ? 1 : 0, fic_web_portal_is_softap() ? 1 : 0,

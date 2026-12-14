@@ -19,11 +19,12 @@ struct MagData {
 #include "src/settings_manager/settings_manager.h"
 #include "src/data_logger/data_logger.h"
 #include "src/sensor_fusion/SensorFusion.h"
-#include "esp_adc/adc_oneshot.h"
 #include "esp_heap_caps.h"
 #include <SD.h>
 #include <FFat.h>
 #include <SPI.h>
+
+FIC_DEFINE_OTA_TAG(MFS_APP_ID, "ws349v3", MFS_FW_SEMVER);
 
 SET_LOOP_TASK_STACK_SIZE(10 * 1024);
 
@@ -73,18 +74,55 @@ extern "C" void set_backlight_pwm(uint8_t brightness) {
 #define NUM_CHANNELS 2
 
 esp_codec_dev_handle_t playback = NULL;
-adc_oneshot_unit_handle_t adc1_handle = NULL;
-volatile float current_battery_voltage = 0.0f;
+volatile float   current_battery_voltage   = 0.0f;
+volatile uint8_t current_battery_pct       = 0U;
+volatile bool    current_battery_usb       = false;
+volatile bool    current_battery_low_warn  = false;
+volatile bool    current_battery_crit_warn = false;
+static volatile bool s_crit_flush_requested = false;
 
 void task_battery_monitor(void *pvParameters) {
     (void) pvParameters;
+    FicBatteryAdcState_t bat_state = {};
+    fic_battery_adc_state_reset(&bat_state);
+    uint32_t crit_since_ms = 0U;
+    bool crit_flushed = false;
+
     for (;;) {
-        if (adc1_handle) {
-            int raw_adc = 0;
-            adc_oneshot_read(adc1_handle, ADC_CHANNEL_3, &raw_adc);
-            current_battery_voltage = (raw_adc / 4095.0f) * 9.3f;
+        FicBatteryAdcCfg_t bat_cfg = {};
+        fic_battery_adc_default_cfg(&bat_cfg, MFS_PIN_NUM_BAT_ADC, MFS_BAT_DIV_RATIO);
+        bat_cfg.cal_factor   = current_settings.bat_cal_factor;
+        bat_cfg.capacity_mah = current_settings.battery_capacity_mah;
+        bat_cfg.usb_likely_v = MFS_BAT_USB_LIKELY_V;
+        bat_cfg.low_warn_v   = MFS_BAT_LOW_V;
+        bat_cfg.crit_warn_v  = MFS_BAT_CRIT_V;
+        bat_cfg.load_ma      = 220.0f + (fic_web_portal_is_active() ? 110.0f : 0.0f);
+
+        FicBatteryAdcReading_t reading = {};
+        fic_battery_adc_sample(&bat_state, &bat_cfg, &reading);
+
+        current_battery_voltage   = reading.voltage_v;
+        current_battery_pct       = reading.pct;
+        current_battery_usb       = reading.usb_likely;
+        current_battery_low_warn  = reading.low_warn;
+        current_battery_crit_warn = reading.crit_warn;
+
+        if (reading.crit_warn) {
+            uint32_t now = millis();
+            if (crit_since_ms == 0U) {
+                crit_since_ms = now;
+            } else if (!crit_flushed && (uint32_t)(now - crit_since_ms) >= MFS_BAT_CRIT_SUSTAIN_MS) {
+                crit_flushed = true;
+                FIC_LOG_FLT(FIC_LVL_WARN, FIC_CAT_SYS,
+                            "bat_crit=1;v=%.2f;pct=%u;action=FLUSH",
+                            (double)reading.voltage_v, (unsigned)reading.pct);
+                s_crit_flush_requested = true;
+            }
+        } else {
+            crit_since_ms = 0U;
+            crit_flushed  = false;
         }
-        vTaskDelay(pdMS_TO_TICKS(5000));
+        vTaskDelay(pdMS_TO_TICKS(1000));
     }
 }
 
@@ -421,9 +459,13 @@ void task_sensor_read(void *pvParameters) {
             ui_data.elevation = out.elevation;
             ui_data.is_pin = out.is_pin;
 
-            ui_data.tare_active = sensorFusion.isTareActive();
-            ui_data.auto_tare_on = sensorFusion.isAutoTareEnabled();
-            ui_data.battery_voltage = current_battery_voltage;
+            ui_data.tare_active       = sensorFusion.isTareActive();
+            ui_data.auto_tare_on      = sensorFusion.isAutoTareEnabled();
+            ui_data.battery_voltage   = current_battery_voltage;
+            ui_data.battery_pct       = current_battery_pct;
+            ui_data.battery_usb       = current_battery_usb;
+            ui_data.battery_low_warn  = current_battery_low_warn;
+            ui_data.battery_crit_warn = current_battery_crit_warn;
 
             {
                 static uint32_t s_sample_seq = 0U;
@@ -707,6 +749,22 @@ static bool mfs_get_wifi_creds_cb(char *ssid_out, size_t ssid_sz, char *pass_out
     return true;
 }
 
+static bool mfs_is_write_locked_cb(char *reason_out, size_t reason_sz) {
+    if (is_calibrating) {
+        if (reason_out && reason_sz > 0U) {
+            snprintf(reason_out, reason_sz, "on-wand calibration active");
+        }
+        return true;
+    }
+    if (mfs_is_csv_logging()) {
+        if (reason_out && reason_sz > 0U) {
+            snprintf(reason_out, reason_sz, "CSV survey logging active");
+        }
+        return true;
+    }
+    return false;
+}
+
 static void mfs_on_ntp_set_time_cb(uint16_t year, uint8_t month, uint8_t day,
                                    uint8_t hour, uint8_t minute, uint8_t second) {
     fic_rtc_set_time(year, month, day, hour, minute, second);
@@ -974,9 +1032,14 @@ void setup() {
         wcfg.on_set_time_cb          = mfs_on_ntp_set_time_cb;
         wcfg.on_file_uploaded_cb     = mfs_web_file_uploaded_cb;
         wcfg.log_cb                  = mfs_printf;
+        wcfg.is_write_locked_cb      = mfs_is_write_locked_cb;
         wcfg.is_remote_cmd_enabled_cb = settings_is_remote_cmd_enabled;
         wcfg.get_remote_cmd_token_cb  = settings_get_remote_cmd_token;
         wcfg.on_remote_cmd_rx_cb      = mfs_note_remote_cmd_rx;
+        wcfg.mdns_hostname            = "mfs";
+        wcfg.app_id                   = MFS_APP_ID;
+        wcfg.board_id                 = "ws349v3";
+        wcfg.ota_enabled              = true;
         fic_web_portal_configure(&wcfg);
     }
 
@@ -996,19 +1059,9 @@ void setup() {
     audio_init();
     set_audio_volume(current_settings.volume);
 
-    // Initialize ADC for Battery Monitoring (IO4 / ADC1_CH3)
-    adc_oneshot_unit_init_cfg_t init_config1 = {
-        .unit_id = ADC_UNIT_1,
-        .clk_src = (adc_oneshot_clk_src_t)0,
-        .ulp_mode = ADC_ULP_MODE_DISABLE,
-    };
-    adc_oneshot_new_unit(&init_config1, &adc1_handle);
-
-    adc_oneshot_chan_cfg_t config = {
-        .atten = ADC_ATTEN_DB_12,
-        .bitwidth = ADC_BITWIDTH_DEFAULT,
-    };
-    adc_oneshot_config_channel(adc1_handle, ADC_CHANNEL_3, &config);
+    // Initialize eFuse-calibrated Arduino ADC for Battery Monitoring (IO4)
+    analogReadResolution(12);
+    analogSetPinAttenuation(MFS_PIN_NUM_BAT_ADC, ADC_11db);
 
     pinMode(MFS_PIN_NUM_SYS_OUT, INPUT);
     button_Init();
@@ -1064,6 +1117,11 @@ void setup() {
 
 void loop() {
     fic_web_portal_handle();
+    if (s_crit_flush_requested) {
+        s_crit_flush_requested = false;
+        fic_log_ctrl_flush();
+        (void)fic_device_life_commit_nvs();
+    }
     fic_log_ctrl_flush();
     fic_log_ctrl_tick();
     mfs_diag_poll_serial();

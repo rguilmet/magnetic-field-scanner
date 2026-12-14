@@ -21,6 +21,10 @@ typedef struct {
     bool tare_active;
     bool auto_tare_on;
     float battery_voltage;
+    uint8_t battery_pct;
+    bool battery_usb;
+    bool battery_low_warn;
+    bool battery_crit_warn;
     int cal_progress;
 } UIData;
 

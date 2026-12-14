@@ -1,7 +1,7 @@
 # Magnetic Field Scanner (MFS) Wand
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
-[![Firmware](https://img.shields.io/badge/Firmware-v6.1.1-green.svg)]()
+[![Firmware](https://img.shields.io/badge/Firmware-v6.2.0-green.svg)]()
 [![Platform](https://img.shields.io/badge/Platform-ESP32--S3-orange.svg)]()
 [![Build](https://img.shields.io/badge/Build-Arduino%20|%20PlatformIO-lightgrey.svg)]()
 
@@ -72,7 +72,7 @@ Used to handle low-speed/static signals to conserve MCU pins:
 
 ## Software Architecture (v6.x)
 
-Built on top of [`Field_Instrument_Core`](https://github.com/rguilmet/field-instrument-core) (`>= v1.3.3`) and FreeRTOS under a unified dual-core & memory contract:
+Built on top of [`Field_Instrument_Core`](https://github.com/rguilmet/field-instrument-core) (`>= v1.4.0`) and FreeRTOS under a unified dual-core & memory contract:
 
 ### 1. Synchronized POLL Architecture & Unified FreeRTOS Contract
 The `v6.x` architecture delegates hardware BSP, I2C fault recovery, LVGL port/PSRAM isolation, RTC, web portal, 9-DOF Madgwick math, matrix calibration math, lock-free BMP screenshots, and `FICLOG L1` observability to `Field_Instrument_Core`:
@@ -95,7 +95,8 @@ The split LVGL `9.6.0` HUD (`mfs_ui_create.c` / `mfs_ui_update.c`) features a Lo
 
 ### 4. Dual-Drive Filesystem & Shared Web Portal
 * **Atomic Persistence (`fic_settings_json`):** `settings.json` and `calibration.json` use atomic `.tmp` + read-back length verify + `.bak` writes mirrored from SD primary (`SPI`) to internal `FFat` fallback.
-* **Captive Portal (`fic_web_portal`):** Core 1 HTTP portal supporting sortable CSV logs, lock-free BMP screenshots (`fic_screenshot`), NTP RTC sync, and OTA calibration uploads with deadlock-free spinlock status buffering.
+* **Captive Portal v2 & Dual-Layer Wi-Fi OTA (`fic_web_portal`, `fic_ota_tag.h`):** Core 1 HTTP/mDNS (`http://mfs.local/`) offline `PROGMEM` SPA supporting batch file deletion (with active-log and `settings.json` protection), live `/api/health` + `FICLOG L1` logs, lock-free BMP screenshots (`fic_screenshot`), NTP RTC sync, `is_write_locked_cb` survey/calibration lockouts, and cross-flash-protected Wi-Fi OTA (`FIC_APP_TAG` + `0xE9`/`0xABCD5432` validation).
+* **Calibrated Battery Telemetry (`fic_battery_adc`):** eFuse-calibrated `analogReadMilliVolts()` + 9-sample median + `0.85/0.15` EMA + Li-ion `pct` and `LOW BAT` / `CRIT BAT` top-layer banner with `5 s` sustained critical SD/NVS flush.
 
 ---
 
@@ -148,7 +149,7 @@ The static control pins for the LCD and IMU were aggressively offloaded to the T
 ### Prerequisites
 * **Environment:** Arduino IDE v2+ or `arduino-cli`.
 * **Core:** ESP32 Board Package v3.3.x (`esp32:esp32`, ESP-IDF v5 based).
-* **Shared BSP Library:** [`Field_Instrument_Core`](https://github.com/rguilmet/field-instrument-core) `>= v1.3.3` installed under `Documents/Arduino/libraries/Field_Instrument_Core` (plus `lvgl v9.6.x`, `ArduinoJson v7.x`, and `SensorLib`).
+* **Shared BSP Library:** [`Field_Instrument_Core`](https://github.com/rguilmet/field-instrument-core) `>= v1.4.0` installed under `Documents/Arduino/libraries/Field_Instrument_Core` (plus `lvgl v9.6.x`, `ArduinoJson v7.x`, and `SensorLib`).
 * **Hardware Datasheets & Articles:** Archived centrally in [`Field_Instrument_Reference`](https://github.com/rguilmet/field-instrument-reference) (`datasheets/RM3100`, `datasheets/Waveshare-ESP32-S3-Touch-LCD-3.49-v2`, `articles/RM3100`, `articles/I2C`, etc.).
 * **Standalone Pre-Core Archive:** The final self-contained standalone firmware release prior to `Field_Instrument_Core` extraction is preserved at Git tag `v5.1.15`.
 
@@ -161,7 +162,7 @@ The static control pins for the LCD and IMU were aggressively offloaded to the T
 * **Core Debug Level:** None (for performance)
 
 ### Compilation Note
-All code files adhere to strict Semantic Versioning (`vX.Y.Z`) rules enforced at every iteration. Ensure you are building the latest `user_config.h` baseline alongside `Field_Instrument_Core >= v1.3.3`.
+All code files adhere to strict Semantic Versioning (`vX.Y.Z`) rules enforced at every iteration. Ensure you are building the latest `user_config.h` baseline alongside `Field_Instrument_Core >= v1.4.0`.
 
 ## Open Source & Contributing
 This project is open-sourced under the **GPLv3 License**. See [LICENSE](LICENSE) for details.

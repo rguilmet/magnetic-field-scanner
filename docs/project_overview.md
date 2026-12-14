@@ -1,8 +1,8 @@
 ﻿# Magnetic Field Scanner - Project Overview
 
-**Document Version:** `v1.6.0`
-**Last Updated:** December 13, 2026
-**Firmware Target:** `v6.1.0` (`Field_Instrument_Core v1.3.2`; standalone snapshot tagged `v5.1.15`)
+**Document Version:** `v1.7.0`
+**Last Updated:** December 14, 2026
+**Firmware Target:** `v6.2.0` (`Field_Instrument_Core v1.4.0`; standalone snapshot tagged `v5.1.15`)
 **Python Ecosystem Target:** `v1.1.1`
 
 This document serves as the master source of truth for the Magnetic Field Scanner project. It details the mechanical assembly, electrical wiring, pinouts, firmware architecture, critical pitfalls to avoid in future development, and the roadmap for upcoming features.
@@ -234,13 +234,13 @@ MEMS Gyroscopes (like the BMI270) suffer from thermal drift and high "g-sensitiv
 ## 9. Firmware Architecture & Single Responsibility Principle
 Following the Phase 3 structural refactor, the firmware heavily adheres to the **Single Responsibility Principle (SRP)**. Monolithic files have been rigorously decomposed to prevent cross-domain contamination, particularly between Core 0 (Sensor/SD) and Core 1 (UI/Web).
 
-### `Field_Instrument_Core` (`v1.3.2`) + Local `src/` Breakdown:
-* **Shared Core (`Documents/Arduino/libraries/Field_Instrument_Core`):** Provides `fic_board_types.h` / `waveshare_s3_349_v3.h`, `fic_i2c_bsp` (dual-bus locking + recovery), `esp_io_expander_tca9554`, `fic_qmi8658`, `fic_pcf85063`, `fic_lvgl_port`, lock-free `fic_screenshot`, `esp_codec_dev`/`codec_board`, `fic_matrix_math`, `fic_ahrs_9dof`, `fic_settings_json`, `fic_fs_manager`, `fic_web_portal` (with `/api/health` & `/api/cmd`), and `diag/` (`fic_log_ctrl`, `fic_device_life`, `fic_cmd_router`, `fic_ui_sim`, `fic_stat_agg`).
-* **`src/diag/` (`mfs_diag.h`, `mfs_diag.cpp`):** Integrates `FICLOG L1` zero-stack logging, `fic_device_life` forensics, `fic_fs_get_space_bytes("/sdcard", ...)` VFS capacity queries, `fic_cmd_router` extension commands (`STATUS`, `MAG`, `CC`, `SCAN`, `TARE`, `AUDIO`, `LOG`, `CSVSTREAM`, `WIFI`, `TILE`), and `12` `fic_ui_sim` virtual UI actions.
+### `Field_Instrument_Core` (`v1.4.0`) + Local `src/` Breakdown:
+* **Shared Core (`Documents/Arduino/libraries/Field_Instrument_Core`):** Provides `fic_board_types.h` / `waveshare_s3_349_v3.h`, `fic_i2c_bsp` (dual-bus locking + recovery), `esp_io_expander_tca9554`, `fic_qmi8658`, `fic_pcf85063`, `fic_battery_adc` (eFuse-calibrated median/EMA battery monitor), `fic_lvgl_port`, lock-free `fic_screenshot`, `esp_codec_dev`/`codec_board`, `fic_matrix_math`, `fic_ahrs_9dof`, `fic_settings_json`, `fic_fs_manager`, `fic_web_portal` (v2 offline `PROGMEM` SPA, `ESPmDNS` `mfs.local`, batch delete, `/api/info`, `/api/logs`, `/api/health`, `/api/cmd`, and `FIC_OTA_TAG` streaming `/api/ota`), and `diag/` (`fic_log_ctrl`, `fic_device_life`, `fic_cmd_router`, `fic_ui_sim`, `fic_stat_agg`).
+* **`src/diag/` (`mfs_diag.h`, `mfs_diag.cpp`):** Integrates `FICLOG L1` zero-stack logging, `fic_device_life` forensics, `fic_fs_get_space_bytes("/sdcard", ...)` VFS capacity queries, `bat_pct`/`bat_usb` telemetry, `fic_cmd_router` extension commands (`STATUS`, `MAG`, `CC`, `SCAN`, `TARE`, `AUDIO`, `LOG`, `CSVSTREAM`, `WIFI`, `TILE`), and `12` `fic_ui_sim` virtual UI actions.
 * **`src/sensor_fusion/`:** Encapsulates per-instance `Ahrs9DofState_t` (`ahrs_9dof_madgwick_9dof()`), auto-tare EMA filtering, gyro FOC, and gradient projections (`SensorFusion`).
 * **`src/data_logger/`:** Manages SPI SD (`"/sdcard"`) / `FFat` CSV logging, local timestamps (`fic_rtc_get_local_datetime()`), and on-wand calibration processing (`get_calibration_matrices()`, `kabsch_align_3x3_f32()`).
-* **`src/settings_manager/`:** Atomic `.tmp`/`.bak` persistence and recovery (`fic_json_write_atomic()`, `fic_json_load_with_recovery()`) for `settings.json` (including opt-in `remote_cmd_enabled` / `remote_cmd_token`) and `calibration.json` mirrored between SD and `FFat`.
-* **`src/lvgl_port/` (`mfs_ui_create.c`, `mfs_ui_update.c`, `lvgl_port.h`):** MFS HUD/Settings/Calibration UI (`172x640` LVGL `9.6.0`), Tile 1 `SD: Free/Total` indicator, top-layer magenta `REM` armed border/pill, Priority-2 pending-action dispatch (`50 ms` `DisplayTask` loop), and a `portMUX_TYPE` spinlock status buffer in `update_wifi_ip_label()` to avoid `lvgl_mux` deadlocks.
+* **`src/settings_manager/`:** Atomic `.tmp`/`.bak` persistence and recovery (`fic_json_write_atomic()`, `fic_json_load_with_recovery()`) for `settings.json` (including `bat_cal_factor`, `battery_capacity_mah`, and opt-in `remote_cmd_enabled` / `remote_cmd_token`) and `calibration.json` mirrored between SD and `FFat`.
+* **`src/lvgl_port/` (`mfs_ui_create.c`, `mfs_ui_update.c`, `lvgl_port.h`):** MFS HUD/Settings/Calibration UI (`172x640` LVGL `9.6.0`), Tile 1 `SD: Free/Total` and calibrated battery `%`/`USB` indicators, top-layer `LOW BAT`/`CRIT BAT` banner and magenta `REM` armed border/pill, Priority-2 pending-action dispatch (`50 ms` `DisplayTask` loop), and a `portMUX_TYPE` spinlock status buffer in `update_wifi_ip_label()` to avoid `lvgl_mux` deadlocks.
 * **`src/button_bsp/`:** Hardware power/BOOT button debounce and event groups.
 
 **Unified FreeRTOS Core Separation & Thread Safety (`FIC_CORE_*` / `FIC_PRIO_*`):**

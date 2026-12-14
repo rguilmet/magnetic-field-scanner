@@ -1,8 +1,8 @@
 # Magnetic Field Scanner (MFS) - User Manual
 
-**Document Version:** `v6.1.0`
-**Last Updated:** December 13, 2026
-**Firmware Target:** `v6.1.0` (`Field_Instrument_Core v1.3.2`)
+**Document Version:** `v6.2.0`
+**Last Updated:** December 14, 2026
+**Firmware Target:** `v6.2.0` (`Field_Instrument_Core v1.4.0`)
 **Python Ecosystem Target:** `v1.0.0`
 
 Welcome to the User Manual for the Magnetic Field Scanner (MFS). This guide will walk you through the user interface, calibration process, data logging capabilities, and web server connectivity.
@@ -22,7 +22,7 @@ The MFS features a touchscreen interface driven by LVGL. The interface is design
   * **Negative Halo (Left/Blue Arc):** Indicates the wand is sweeping the return-path field lines (the "halo") just off to the side of a vertical property pin.
   * **Positive Peak (Right/Red Arc):** Indicates the wand is dead-center over a South pole (top of a property pin), triggering the "FERROUS PIN" identification label.
 * **Live Telemetry:** The central labels display the precise absolute magnitude in NanoTeslas (nT), cleanly formatted with thousands separators.
-* **Battery & Storage:** Status labels in the `System & Hardware` tab show live battery voltage and MicroSD Free/Total capacity (`SD: Free/Total`), plus active logging and Wi-Fi IP status.
+* **Battery & Storage:** Status labels in the `System & Hardware` tab show eFuse-calibrated battery voltage (`Bat: X.XXV (YY%)` or `(USB)`), `LOW BAT` (`<= 3.55 V`) / `CRIT BAT` (`<= 3.40 V`, triggers a `5 s` sustained log/NVS flush) top-layer warnings, MicroSD Free/Total capacity (`SD: Free/Total`), plus active logging and Wi-Fi IP status. Battery calibration (`bat_cal_factor`) and capacity (`battery_capacity_mah`) can be tuned in `settings.json`.
 * **Remote Armed Indicator (`REM`):** When `"remote_cmd_enabled": true` is configured in `settings.json` and the Wi-Fi portal is active, the screen displays a `2 px` magenta border and a top-right `REM` pill (flashing on incoming HTTP commands). By default (`"remote_cmd_enabled": false`), HTTP remote control is disarmed and only read-only `/api/health` is active.
 
 ### Calibration & Tracking (Tare Operations)
@@ -49,16 +49,16 @@ The Wand employs a dual-strategy for zeroing out environmental magnetic interfer
 The MFS hosts a local web server allowing you to wirelessly manage logs and configuration files without removing the SD card.
 
 1. Ensure the MFS is connected to your local Wi-Fi network.
-2. Note the IP address displayed on the MFS screen (e.g., `http://192.168.1.xxx`).
-3. Open a web browser on your PC or smartphone and navigate to that IP.
+2. Open a web browser on your PC or smartphone and navigate to **`http://mfs.local/`** (via mDNS) or the IP address displayed on the MFS screen (e.g., `http://192.168.1.xxx`).
 
-### Web Interface Features
+### Web Interface Features (Portal v2)
 *(Please place a screenshot of the web UI here)*
 ![Web Interface](images/Magnetic%20Field%20Scanner%20-%20Web%20Interface.png)
 
-* **Dual-Drive Visibility:** The page distinctly lists files stored on the removable **SD Card** versus the internal **FFat** flash memory.
-* **Download Logs:** Click any `.csv` log file to download it directly.
-* **Configuration Management:** You can download `settings.json` and `calibration.json`, modify them on your PC, and use the Upload button to send them back to the device.
+* **Files Tab (Dual-Drive & Batch Delete):** Switch between the **SD Card** and internal **FFat** flash, view Free/Total storage capacity, filter/sort files, download logs or PNG-converted screenshots, and select multiple files with checkboxes (`Select All`, `Select Logs`, `Select Images`) for single-confirm batch deletion. Active session logs (`LOCK`) and `settings.json` (`CFG`) are protected, and mutations are locked (`HTTP 423`) while CSV survey logging or calibration is active.
+* **Diagnostics & Logs Tab:** View live `/api/health` metrics (`DRAM0`, `PSRAM`, `I2C` errors, `boot_n`/`abn_n`, task stack HWMs) and filter live `FICLOG L1` logs.
+* **Firmware OTA Tab:** Select a compiled `.ino.bin` image to run a client-side `FIC_APP_TAG` compatibility check (`APP=MFS;BOARD=ws349v3`) before streaming a dual-layer validated Wi-Fi OTA update (`POST /api/ota` or `fic_ota_push.py`).
+* **Remote Console Tab:** Run diagnostic commands (`VER`, `HEALTH`, `LIFE`, `STACK`, `I2C SCAN`, `LOGDUMP`) when `"remote_cmd_enabled": true` is set in `settings.json`.
 
 ---
 

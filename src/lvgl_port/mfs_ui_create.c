@@ -58,6 +58,8 @@ lv_obj_t * mfs_gain_slider = NULL;
 lv_obj_t * mfs_rem_border_frame = NULL;
 lv_obj_t * mfs_rem_pill = NULL;
 lv_obj_t * mfs_rem_pill_label = NULL;
+lv_obj_t * mfs_bat_warn_banner = NULL;
+lv_obj_t * mfs_bat_warn_label = NULL;
 
 lv_obj_t * cal_progress_bar = NULL;
 lv_obj_t * cal_status_label = NULL;
@@ -881,6 +883,24 @@ void create_detector_ui(void) {
     lv_obj_set_style_text_color(mfs_rem_pill_label, lv_color_hex(0xFFFFFF), 0);
     lv_obj_center(mfs_rem_pill_label);
     lv_obj_set_hidden(mfs_rem_pill, true);
+
+    mfs_bat_warn_banner = lv_obj_create(lv_layer_top());
+    lv_obj_set_size(mfs_bat_warn_banner, 164, 22);
+    lv_obj_align(mfs_bat_warn_banner, LV_ALIGN_TOP_MID, 0, 22);
+    lv_obj_set_style_bg_color(mfs_bat_warn_banner, lv_color_hex(0xD97706), 0);
+    lv_obj_set_style_bg_opa(mfs_bat_warn_banner, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(mfs_bat_warn_banner, 0, 0);
+    lv_obj_set_style_radius(mfs_bat_warn_banner, 4, 0);
+    lv_obj_set_style_pad_all(mfs_bat_warn_banner, 0, 0);
+    lv_obj_set_scrollbar_mode(mfs_bat_warn_banner, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_set_scrollable(mfs_bat_warn_banner, false);
+    lv_obj_set_clickable(mfs_bat_warn_banner, false);
+    mfs_bat_warn_label = lv_label_create(mfs_bat_warn_banner);
+    lv_label_set_text(mfs_bat_warn_label, "LOW BAT");
+    lv_obj_set_style_text_font(mfs_bat_warn_label, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(mfs_bat_warn_label, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_center(mfs_bat_warn_label);
+    lv_obj_set_hidden(mfs_bat_warn_banner, true);
 
     lv_timer_create(wifi_status_poll_timer_cb, 250, NULL);
 

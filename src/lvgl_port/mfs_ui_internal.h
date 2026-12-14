@@ -51,6 +51,8 @@ extern lv_obj_t * mfs_gain_slider;
 extern lv_obj_t * mfs_rem_border_frame;
 extern lv_obj_t * mfs_rem_pill;
 extern lv_obj_t * mfs_rem_pill_label;
+extern lv_obj_t * mfs_bat_warn_banner;
+extern lv_obj_t * mfs_bat_warn_label;
 extern bool       mfs_is_calibrating;
 
 void mfs_flush_pending_wifi_status(void);

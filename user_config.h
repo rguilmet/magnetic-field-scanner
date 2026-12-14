@@ -49,6 +49,14 @@
 #define MFS_PIN_NUM_BAT_ADC    (GPIO_NUM_4)
 #define MFS_PIN_NUM_SYS_OUT    (GPIO_NUM_16)
 
+#define MFS_BAT_DIV_RATIO      3.0f
+#define MFS_BAT_DEFAULT_CAL    1.0f
+#define MFS_BAT_DEFAULT_MAH    3000U
+#define MFS_BAT_LOW_V          3.55f
+#define MFS_BAT_CRIT_V         3.40f
+#define MFS_BAT_USB_LIKELY_V   4.22f
+#define MFS_BAT_CRIT_SUSTAIN_MS 5000U
+
 #define MFS_EXIO_PIN_TOUCH_INT (1ULL << 0)
 #define MFS_EXIO_PIN_BL_EN     (1ULL << 1)
 #define MFS_EXIO_PIN_IMU_INT1  (1ULL << 2)
@@ -78,9 +86,9 @@
 
 #define USER_DISP_ROT_90    1
 #define USER_DISP_ROT_NONO  0
-#define MFS_FIRMWARE_VERSION "v6.1.1"
+#define MFS_FIRMWARE_VERSION "v6.2.0"
 #define MFS_APP_ID           "MFS"
-#define MFS_FW_SEMVER        "6.1.1"
+#define MFS_FW_SEMVER        "6.2.0"
 
 #define Rotated USER_DISP_ROT_NONO   
 

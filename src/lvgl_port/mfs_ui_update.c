@@ -267,8 +267,42 @@ void update_detector_ui(const UIData *data) {
 
     if (mfs_batt_label) {
         char batt_buf[32];
-        snprintf(batt_buf, sizeof(batt_buf), "Bat: %.2fV", data->battery_voltage);
+        if (data->battery_usb) {
+            snprintf(batt_buf, sizeof(batt_buf), "Bat: %.2fV (USB)", data->battery_voltage);
+            lv_obj_set_style_text_color(mfs_batt_label, lv_color_hex(0x22C55E), LV_PART_MAIN);
+        } else {
+            snprintf(batt_buf, sizeof(batt_buf), "Bat: %.2fV (%u%%)",
+                     data->battery_voltage, (unsigned)data->battery_pct);
+            uint32_t col = data->battery_crit_warn ? 0xEF4444U : (data->battery_low_warn ? 0xF59E0BU : 0x22C55EU);
+            lv_obj_set_style_text_color(mfs_batt_label, lv_color_hex(col), LV_PART_MAIN);
+        }
         lv_label_set_text(mfs_batt_label, batt_buf);
+    }
+
+    if (mfs_bat_warn_banner && mfs_bat_warn_label) {
+        static int8_t  last_warn_lvl = -1;
+        static int16_t last_warn_mv  = -1;
+        const int8_t warn_lvl = data->battery_crit_warn ? 2 : (data->battery_low_warn ? 1 : 0);
+        const int16_t warn_mv = (int16_t)(data->battery_voltage * 100.0f + 0.5f);
+        if (warn_lvl != last_warn_lvl || (warn_lvl > 0 && warn_mv != last_warn_mv)) {
+            last_warn_lvl = warn_lvl;
+            last_warn_mv  = warn_mv;
+            if (warn_lvl == 0) {
+                lv_obj_set_hidden(mfs_bat_warn_banner, true);
+            } else {
+                char warn_buf[32];
+                if (warn_lvl == 2) {
+                    snprintf(warn_buf, sizeof(warn_buf), "CRIT BAT %.2fV", data->battery_voltage);
+                    lv_obj_set_style_bg_color(mfs_bat_warn_banner, lv_color_hex(0xDC2626), 0);
+                } else {
+                    snprintf(warn_buf, sizeof(warn_buf), "LOW BAT %.2fV (%u%%)",
+                             data->battery_voltage, (unsigned)data->battery_pct);
+                    lv_obj_set_style_bg_color(mfs_bat_warn_banner, lv_color_hex(0xD97706), 0);
+                }
+                lv_label_set_text(mfs_bat_warn_label, warn_buf);
+                lv_obj_set_hidden(mfs_bat_warn_banner, false);
+            }
+        }
     }
 
     if (mfs_crosshair_dot != NULL) {

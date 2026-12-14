@@ -40,7 +40,9 @@ struct SystemSettings current_settings = {
     "UTC",            // timezone_label
     0.0f,             // mag_declination_deg
     false,            // remote_cmd_enabled
-    ""                // remote_cmd_token
+    "",               // remote_cmd_token
+    1.0f,             // bat_cal_factor
+    3000U             // battery_capacity_mah
 };
 
 volatile bool settings_dirty = false;
@@ -77,6 +79,18 @@ static void apply_settings_doc(const JsonDocument &doc) {
     if (doc["remote_cmd_token"].is<const char *>()) {
         strncpy(current_settings.remote_cmd_token, doc["remote_cmd_token"].as<const char *>(), sizeof(current_settings.remote_cmd_token) - 1U);
         current_settings.remote_cmd_token[sizeof(current_settings.remote_cmd_token) - 1U] = '\0';
+    }
+    if (!doc["bat_cal_factor"].isNull()) {
+        float cal = doc["bat_cal_factor"].as<float>();
+        if (cal < 0.70f) cal = 0.70f;
+        if (cal > 1.30f) cal = 1.30f;
+        current_settings.bat_cal_factor = cal;
+    }
+    if (!doc["battery_capacity_mah"].isNull()) {
+        long mah = doc["battery_capacity_mah"].as<long>();
+        if (mah < 200L) mah = 200L;
+        if (mah > 20000L) mah = 20000L;
+        current_settings.battery_capacity_mah = (uint16_t)mah;
     }
 }
 
@@ -124,6 +138,8 @@ extern "C" void save_settings(void) {
     doc["mag_declination_deg"] = current_settings.mag_declination_deg;
     doc["remote_cmd_enabled"] = current_settings.remote_cmd_enabled;
     doc["remote_cmd_token"] = current_settings.remote_cmd_token;
+    doc["bat_cal_factor"] = current_settings.bat_cal_factor;
+    doc["battery_capacity_mah"] = current_settings.battery_capacity_mah;
 
     String output;
     serializeJson(doc, output);
