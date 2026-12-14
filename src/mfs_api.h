@@ -16,6 +16,7 @@ void reset_calibration(void);
 void set_auto_tare(bool enable);
 void trigger_manual_tare(void);
 void reset_tare(void);
+void mfs_request_sd_session_log(bool enable);
 
 #ifdef __cplusplus
 }

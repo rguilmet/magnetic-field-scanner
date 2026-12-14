@@ -52,6 +52,8 @@ lv_obj_t * mfs_tile_cal = NULL;
 lv_obj_t * mfs_cc_btn = NULL;
 lv_obj_t * mfs_log_btn = NULL;
 lv_obj_t * mfs_log_label = NULL;
+lv_obj_t * mfs_diag_log_btn = NULL;
+lv_obj_t * mfs_diag_log_label = NULL;
 lv_obj_t * mfs_bright_slider = NULL;
 lv_obj_t * mfs_vol_slider = NULL;
 lv_obj_t * mfs_gain_slider = NULL;
@@ -306,6 +308,23 @@ static void apply_log_locked(int32_t arg) {
     }
 }
 
+static void apply_diag_log_locked(int32_t arg, const char *src) {
+    (void)src;
+    if (!mfs_diag_log_btn || !mfs_diag_log_label) return;
+    bool cur = current_settings.enable_sd_session_log;
+    bool next = (arg < 0) ? !cur : (arg != 0);
+    if (next) {
+        lv_obj_add_state(mfs_diag_log_btn, LV_STATE_CHECKED);
+        lv_label_set_text(mfs_diag_log_label, "Diag Log: ON");
+    } else {
+        lv_obj_clear_state(mfs_diag_log_btn, LV_STATE_CHECKED);
+        lv_label_set_text(mfs_diag_log_label, "Diag Log: OFF");
+    }
+    current_settings.enable_sd_session_log = next;
+    mark_settings_dirty();
+    mfs_request_sd_session_log(next);
+}
+
 static void apply_cal_locked(int32_t arg) {
     bool next = (arg < 0) ? !mfs_is_calibrating : (arg != 0);
     if (next == mfs_is_calibrating) return;
@@ -343,9 +362,10 @@ static void apply_ui_action_locked(MfsUiAction_t act, int32_t arg) {
         case MFS_UI_ACT_MUTE:   apply_mute_locked(arg, "CMD");   break;
         case MFS_UI_ACT_WAVE:   apply_wave_locked(arg, "CMD");   break;
         case MFS_UI_ACT_TARE:   apply_tare_locked(arg, "CMD");   break;
-        case MFS_UI_ACT_CC:     apply_cc_locked(arg, "CMD");     break;
-        case MFS_UI_ACT_LOG:    apply_log_locked(arg);           break;
-        case MFS_UI_ACT_CAL:    apply_cal_locked(arg);           break;
+        case MFS_UI_ACT_CC:      apply_cc_locked(arg, "CMD");       break;
+        case MFS_UI_ACT_LOG:     apply_log_locked(arg);             break;
+        case MFS_UI_ACT_DIAGLOG: apply_diag_log_locked(arg, "CMD"); break;
+        case MFS_UI_ACT_CAL:     apply_cal_locked(arg);             break;
         case MFS_UI_ACT_VOL:    apply_vol_locked(arg);           break;
         case MFS_UI_ACT_GAIN:   apply_gain_locked(arg);          break;
         case MFS_UI_ACT_BRIGHT: apply_bright_locked(arg);        break;
@@ -384,10 +404,30 @@ void mfs_drain_pending_ui_actions(void) {
 
 static void wifi_status_poll_timer_cb(lv_timer_t * timer) {
     (void)timer;
+    static bool s_last_sd_active = false;
+    static bool s_sd_sync_init = false;
     mfs_drain_pending_ui_actions();
     mfs_flush_pending_wifi_status();
     mfs_flush_pending_sd_label();
     mfs_update_rem_indicator();
+    if (mfs_diag_log_btn && mfs_diag_log_label) {
+        FicLogStats_t st;
+        fic_log_ctrl_get_stats(&st);
+        if (!s_sd_sync_init) {
+            s_last_sd_active = current_settings.enable_sd_session_log;
+            s_sd_sync_init = true;
+        }
+        if (st.sd_active != s_last_sd_active) {
+            s_last_sd_active = st.sd_active;
+            if (st.sd_active) {
+                lv_obj_add_state(mfs_diag_log_btn, LV_STATE_CHECKED);
+                lv_label_set_text(mfs_diag_log_label, "Diag Log: ON");
+            } else {
+                lv_obj_clear_state(mfs_diag_log_btn, LV_STATE_CHECKED);
+                lv_label_set_text(mfs_diag_log_label, "Diag Log: OFF");
+            }
+        }
+    }
 }
 
 static void vol_slider_event_cb(lv_event_t * e) {
@@ -425,6 +465,12 @@ static void log_btn_event_cb(lv_event_t * e) {
     lv_obj_t * btn = (lv_obj_t *)lv_event_get_target(e);
     bool want = lv_obj_has_state(btn, LV_STATE_CHECKED);
     apply_log_locked(want ? 1 : 0);
+}
+
+static void diag_log_btn_event_cb(lv_event_t * e) {
+    lv_obj_t * btn = (lv_obj_t *)lv_event_get_target(e);
+    bool want = lv_obj_has_state(btn, LV_STATE_CHECKED);
+    apply_diag_log_locked(want ? 1 : 0, "UI");
 }
 
 static void brightness_slider_cb(lv_event_t * e) {
@@ -750,34 +796,34 @@ void create_detector_ui(void) {
     lv_label_set_text(mfs_batt_label, "Bat: --.--V");
     lv_obj_set_style_text_color(mfs_batt_label, lv_color_hex(0xffaa00), LV_PART_MAIN);
     lv_obj_set_style_text_font(mfs_batt_label, &lv_font_montserrat_16, LV_PART_MAIN);
-    lv_obj_align(mfs_batt_label, LV_ALIGN_TOP_MID, 0, 90);
+    lv_obj_align(mfs_batt_label, LV_ALIGN_TOP_MID, 0, 84);
 
     mfs_sd_label = lv_label_create(tile3);
     lv_label_set_text(mfs_sd_label, "SD: --");
     lv_obj_set_style_text_color(mfs_sd_label, lv_color_hex(0x94A3B8), LV_PART_MAIN);
     lv_obj_set_style_text_font(mfs_sd_label, &lv_font_montserrat_14, LV_PART_MAIN);
-    lv_obj_align(mfs_sd_label, LV_ALIGN_TOP_MID, 0, 114);
+    lv_obj_align(mfs_sd_label, LV_ALIGN_TOP_MID, 0, 106);
 
     lv_label_set_text(sys_title, "System\n& Hardware");
     lv_obj_set_style_text_align(sys_title, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_text_color(sys_title, lv_color_hex(0xffffff), LV_PART_MAIN);
     lv_obj_set_style_text_font(sys_title, &lv_font_montserrat_16, LV_PART_MAIN);
-    lv_obj_align(sys_title, LV_ALIGN_TOP_MID, 0, 20);
+    lv_obj_align(sys_title, LV_ALIGN_TOP_MID, 0, 18);
 
     lv_obj_t * fw_label3 = lv_label_create(tile3);
     lv_label_set_text(fw_label3, "FW: " MFS_FIRMWARE_VERSION);
     lv_obj_set_style_text_color(fw_label3, lv_color_hex(0xaaaaaa), LV_PART_MAIN);
     lv_obj_set_style_text_font(fw_label3, &lv_font_montserrat_16, LV_PART_MAIN);
-    lv_obj_align(fw_label3, LV_ALIGN_TOP_MID, 0, 60);
+    lv_obj_align(fw_label3, LV_ALIGN_TOP_MID, 0, 56);
 
     lv_obj_t * bright_label = lv_label_create(tile3);
     lv_label_set_text(bright_label, "Brightness");
     lv_obj_set_style_text_color(bright_label, lv_color_hex(0xffffff), LV_PART_MAIN);
-    lv_obj_align(bright_label, LV_ALIGN_TOP_MID, 0, 140);
+    lv_obj_align(bright_label, LV_ALIGN_TOP_MID, 0, 130);
 
     mfs_bright_slider = lv_slider_create(tile3);
     lv_obj_set_width(mfs_bright_slider, 140);
-    lv_obj_align(mfs_bright_slider, LV_ALIGN_TOP_MID, 0, 170);
+    lv_obj_align(mfs_bright_slider, LV_ALIGN_TOP_MID, 0, 156);
     lv_slider_set_range(mfs_bright_slider, 1, 100);
     lv_slider_set_value(mfs_bright_slider, current_settings.brightness, LV_ANIM_OFF);
     lv_obj_add_event_cb(mfs_bright_slider, brightness_slider_cb, LV_EVENT_VALUE_CHANGED, NULL);
@@ -785,11 +831,11 @@ void create_detector_ui(void) {
     lv_obj_t * vol_label = lv_label_create(tile3);
     lv_label_set_text(vol_label, "Volume");
     lv_obj_set_style_text_color(vol_label, lv_color_hex(0xffffff), LV_PART_MAIN);
-    lv_obj_align(vol_label, LV_ALIGN_TOP_MID, 0, 210);
+    lv_obj_align(vol_label, LV_ALIGN_TOP_MID, 0, 190);
 
     mfs_vol_slider = lv_slider_create(tile3);
     lv_obj_set_width(mfs_vol_slider, 140);
-    lv_obj_align(mfs_vol_slider, LV_ALIGN_TOP_MID, 0, 240);
+    lv_obj_align(mfs_vol_slider, LV_ALIGN_TOP_MID, 0, 216);
     lv_slider_set_range(mfs_vol_slider, 0, 100);
     lv_slider_set_value(mfs_vol_slider, current_settings.volume, LV_ANIM_OFF);
     lv_obj_add_event_cb(mfs_vol_slider, vol_slider_event_cb, LV_EVENT_VALUE_CHANGED, NULL);
@@ -797,11 +843,11 @@ void create_detector_ui(void) {
     lv_obj_t * gain_label = lv_label_create(tile3);
     lv_label_set_text(gain_label, "Audio Gain");
     lv_obj_set_style_text_color(gain_label, lv_color_hex(0xffffff), LV_PART_MAIN);
-    lv_obj_align(gain_label, LV_ALIGN_TOP_MID, 0, 280);
+    lv_obj_align(gain_label, LV_ALIGN_TOP_MID, 0, 250);
 
     mfs_gain_slider = lv_slider_create(tile3);
     lv_obj_set_width(mfs_gain_slider, 140);
-    lv_obj_align(mfs_gain_slider, LV_ALIGN_TOP_MID, 0, 310);
+    lv_obj_align(mfs_gain_slider, LV_ALIGN_TOP_MID, 0, 276);
     lv_slider_set_range(mfs_gain_slider, 1, 100);
     lv_slider_set_value(mfs_gain_slider, current_settings.audio_gain, LV_ANIM_OFF);
     lv_obj_add_event_cb(mfs_gain_slider, gain_slider_event_cb, LV_EVENT_VALUE_CHANGED, NULL);
@@ -809,11 +855,11 @@ void create_detector_ui(void) {
     lv_obj_t * roller_label = lv_label_create(tile3);
     lv_label_set_text(roller_label, "Cycle Counts");
     lv_obj_set_style_text_color(roller_label, lv_color_hex(0xffffff), LV_PART_MAIN);
-    lv_obj_align(roller_label, LV_ALIGN_TOP_MID, 0, 360);
+    lv_obj_align(roller_label, LV_ALIGN_TOP_MID, 0, 312);
 
     mfs_cc_btn = lv_button_create(tile3);
-    lv_obj_set_size(mfs_cc_btn, 140, 40);
-    lv_obj_align(mfs_cc_btn, LV_ALIGN_TOP_MID, 0, 390);
+    lv_obj_set_size(mfs_cc_btn, 140, 38);
+    lv_obj_align(mfs_cc_btn, LV_ALIGN_TOP_MID, 0, 336);
     lv_obj_add_event_cb(mfs_cc_btn, cycle_count_event_cb, LV_EVENT_CLICKED, NULL);
     mfs_cc_label = lv_label_create(mfs_cc_btn);
     {
@@ -825,17 +871,31 @@ void create_detector_ui(void) {
     update_cc_btn_color(mfs_cc_btn, current_settings.cycle_count);
 
     mfs_log_btn = lv_button_create(tile3);
-    lv_obj_set_size(mfs_log_btn, 140, 40);
-    lv_obj_align(mfs_log_btn, LV_ALIGN_TOP_MID, 0, 465);
+    lv_obj_set_size(mfs_log_btn, 140, 38);
+    lv_obj_align(mfs_log_btn, LV_ALIGN_TOP_MID, 0, 390);
     lv_obj_set_checkable(mfs_log_btn, true);
     lv_obj_add_event_cb(mfs_log_btn, log_btn_event_cb, LV_EVENT_VALUE_CHANGED, NULL);
     mfs_log_label = lv_label_create(mfs_log_btn);
     lv_label_set_text(mfs_log_label, "Start Log");
     lv_obj_center(mfs_log_label);
 
+    mfs_diag_log_btn = lv_button_create(tile3);
+    lv_obj_set_size(mfs_diag_log_btn, 140, 38);
+    lv_obj_align(mfs_diag_log_btn, LV_ALIGN_TOP_MID, 0, 442);
+    lv_obj_set_checkable(mfs_diag_log_btn, true);
+    lv_obj_add_event_cb(mfs_diag_log_btn, diag_log_btn_event_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    mfs_diag_log_label = lv_label_create(mfs_diag_log_btn);
+    if (current_settings.enable_sd_session_log) {
+        lv_obj_add_state(mfs_diag_log_btn, LV_STATE_CHECKED);
+        lv_label_set_text(mfs_diag_log_label, "Diag Log: ON");
+    } else {
+        lv_label_set_text(mfs_diag_log_label, "Diag Log: OFF");
+    }
+    lv_obj_center(mfs_diag_log_label);
+
     mfs_wifi_btn = lv_button_create(tile3);
-    lv_obj_set_size(mfs_wifi_btn, 140, 40);
-    lv_obj_align(mfs_wifi_btn, LV_ALIGN_TOP_MID, 0, 525);
+    lv_obj_set_size(mfs_wifi_btn, 140, 38);
+    lv_obj_align(mfs_wifi_btn, LV_ALIGN_TOP_MID, 0, 494);
     lv_obj_set_checkable(mfs_wifi_btn, true);
     lv_obj_add_event_cb(mfs_wifi_btn, wifi_btn_event_cb, LV_EVENT_VALUE_CHANGED, NULL);
     mfs_wifi_label = lv_label_create(mfs_wifi_btn);
@@ -851,7 +911,7 @@ void create_detector_ui(void) {
     lv_label_set_text(mfs_ip_label, "IP: Disconnected");
     lv_obj_set_style_text_color(mfs_ip_label, lv_color_hex(0xffffff), LV_PART_MAIN);
     lv_obj_set_style_text_font(mfs_ip_label, &lv_font_montserrat_16, LV_PART_MAIN);
-    lv_obj_align(mfs_ip_label, LV_ALIGN_TOP_MID, 0, 585);
+    lv_obj_align(mfs_ip_label, LV_ALIGN_TOP_MID, 0, 548);
 
     mfs_rem_border_frame = lv_obj_create(lv_layer_top());
     lv_obj_set_pos(mfs_rem_border_frame, 0, 0);

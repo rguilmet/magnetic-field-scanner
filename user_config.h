@@ -86,9 +86,9 @@
 
 #define USER_DISP_ROT_90    1
 #define USER_DISP_ROT_NONO  0
-#define MFS_FIRMWARE_VERSION "v6.2.0"
+#define MFS_FIRMWARE_VERSION "v6.2.1"
 #define MFS_APP_ID           "MFS"
-#define MFS_FW_SEMVER        "6.2.0"
+#define MFS_FW_SEMVER        "6.2.1"
 
 #define Rotated USER_DISP_ROT_NONO   
 

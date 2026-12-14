@@ -52,6 +52,7 @@ typedef enum {
     MFS_UI_ACT_TARE,
     MFS_UI_ACT_CC,
     MFS_UI_ACT_LOG,
+    MFS_UI_ACT_DIAGLOG,
     MFS_UI_ACT_CAL,
     MFS_UI_ACT_VOL,
     MFS_UI_ACT_GAIN,

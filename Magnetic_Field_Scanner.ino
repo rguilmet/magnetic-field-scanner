@@ -79,7 +79,12 @@ volatile uint8_t current_battery_pct       = 0U;
 volatile bool    current_battery_usb       = false;
 volatile bool    current_battery_low_warn  = false;
 volatile bool    current_battery_crit_warn = false;
-static volatile bool s_crit_flush_requested = false;
+static volatile bool   s_crit_flush_requested = false;
+static volatile int8_t s_req_sd_session_log   = -1;
+
+extern "C" void mfs_request_sd_session_log(bool enable) {
+    s_req_sd_session_log = enable ? 1 : 0;
+}
 
 void task_battery_monitor(void *pvParameters) {
     (void) pvParameters;
@@ -784,6 +789,7 @@ static void mfs_web_file_uploaded_cb(const char *filename, const char *fs_key) {
     } else if (strstr(filename, "settings.json") != NULL) {
         load_settings();
         mfs_diag_sync_tz();
+        mfs_request_sd_session_log(current_settings.enable_sd_session_log);
         FIC_LOG_EVT(FIC_CAT_NET, "portal_upload=settings.json;reloaded=1");
     }
 }
@@ -1010,7 +1016,9 @@ void setup() {
                 true
             };
             fic_fs_register_primary(&sd_h);
-            (void)fic_log_ctrl_activate_sd("/logs");
+            if (current_settings.enable_sd_session_log) {
+                (void)fic_log_ctrl_activate_sd("/logs");
+            }
         }
         FicWebPortalCfg_t wcfg = {};
         wcfg.portal_title        = "MFS Wand Portal";
@@ -1121,6 +1129,21 @@ void loop() {
         s_crit_flush_requested = false;
         fic_log_ctrl_flush();
         (void)fic_device_life_commit_nvs();
+    }
+    if (s_req_sd_session_log >= 0) {
+        bool want = (s_req_sd_session_log != 0);
+        s_req_sd_session_log = -1;
+        if (want) {
+            bool ok = sd_card_mounted ? fic_log_ctrl_activate_sd("/logs") : false;
+            current_settings.enable_sd_session_log = ok;
+            FIC_LOG_EVT(FIC_CAT_STOR, "diag_log=%s", ok ? "ON" : "FAIL");
+        } else {
+            fic_log_ctrl_deactivate_sd();
+            current_settings.enable_sd_session_log = false;
+            FIC_LOG_EVT(FIC_CAT_STOR, "diag_log=OFF");
+        }
+        last_settings_change_ms = millis();
+        settings_dirty = true;
     }
     fic_log_ctrl_flush();
     fic_log_ctrl_tick();

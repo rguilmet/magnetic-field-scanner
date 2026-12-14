@@ -799,6 +799,19 @@ static bool ui_act_log(const char *a, char *out, size_t sz)
     return ok;
 }
 
+static bool ui_act_diaglog(const char *a, char *out, size_t sz)
+{
+    int32_t arg = -1;
+    if (a && a[0] != '\0') {
+        if (strcasecmp(a, "ON") == 0 || strcasecmp(a, "START") == 0 || strcmp(a, "1") == 0) arg = 1;
+        else if (strcasecmp(a, "OFF") == 0 || strcasecmp(a, "STOP") == 0 || strcmp(a, "0") == 0) arg = 0;
+        else { snprintf(out, sz, "usage: UI ACT DIAGLOG [ON|OFF]"); return false; }
+    }
+    bool ok = mfs_queue_ui_action(MFS_UI_ACT_DIAGLOG, arg);
+    snprintf(out, sz, "diag_log=%s", current_settings.enable_sd_session_log ? "ON" : "OFF");
+    return ok;
+}
+
 static bool ui_act_cal(const char *a, char *out, size_t sz)
 {
     int32_t arg = -1;
@@ -850,8 +863,9 @@ static const FicUiActionDef_t kMfsUiActions[] = {
     { "WAVE", "Cycle or set audio waveform",            ui_act_wave },
     { "TARE", "Cycle or set RAW|TARE|AUTO mode",        ui_act_tare },
     { "CC",   "Cycle or set RM3100 cycle count",        ui_act_cc },
-    { "LOG",  "Toggle or set CSV data log [START|STOP]", ui_act_log },
-    { "CAL",  "Start or stop on-wand calibration",      ui_act_cal },
+    { "LOG",     "Toggle or set CSV data log [START|STOP]", ui_act_log },
+    { "DIAGLOG", "Toggle SD diagnostic session log [ON|OFF]", ui_act_diaglog },
+    { "CAL",     "Start or stop on-wand calibration",      ui_act_cal },
     { "WIFI", "Toggle Wi-Fi Web Portal",                ui_act_wifi },
     { "SHOT", "Capture 24-bit BMP screenshot",          ui_act_shot },
 };

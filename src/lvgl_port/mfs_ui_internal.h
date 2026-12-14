@@ -45,6 +45,8 @@ extern lv_obj_t * mfs_tile_cal;
 extern lv_obj_t * mfs_cc_btn;
 extern lv_obj_t * mfs_log_btn;
 extern lv_obj_t * mfs_log_label;
+extern lv_obj_t * mfs_diag_log_btn;
+extern lv_obj_t * mfs_diag_log_label;
 extern lv_obj_t * mfs_bright_slider;
 extern lv_obj_t * mfs_vol_slider;
 extern lv_obj_t * mfs_gain_slider;

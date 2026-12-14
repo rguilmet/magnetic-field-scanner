@@ -42,7 +42,8 @@ struct SystemSettings current_settings = {
     false,            // remote_cmd_enabled
     "",               // remote_cmd_token
     1.0f,             // bat_cal_factor
-    3000U             // battery_capacity_mah
+    3000U,            // battery_capacity_mah
+    false             // enable_sd_session_log
 };
 
 volatile bool settings_dirty = false;
@@ -92,6 +93,9 @@ static void apply_settings_doc(const JsonDocument &doc) {
         if (mah > 20000L) mah = 20000L;
         current_settings.battery_capacity_mah = (uint16_t)mah;
     }
+    if (doc["enable_sd_session_log"].is<bool>()) {
+        current_settings.enable_sd_session_log = doc["enable_sd_session_log"].as<bool>();
+    }
 }
 
 extern "C" void load_settings(void) {
@@ -140,6 +144,7 @@ extern "C" void save_settings(void) {
     doc["remote_cmd_token"] = current_settings.remote_cmd_token;
     doc["bat_cal_factor"] = current_settings.bat_cal_factor;
     doc["battery_capacity_mah"] = current_settings.battery_capacity_mah;
+    doc["enable_sd_session_log"] = current_settings.enable_sd_session_log;
 
     String output;
     serializeJson(doc, output);

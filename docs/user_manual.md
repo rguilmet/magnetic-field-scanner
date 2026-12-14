@@ -1,8 +1,8 @@
 # Magnetic Field Scanner (MFS) - User Manual
 
-**Document Version:** `v6.2.0`
+**Document Version:** `v6.2.1`
 **Last Updated:** December 14, 2026
-**Firmware Target:** `v6.2.0` (`Field_Instrument_Core v1.4.0`)
+**Firmware Target:** `v6.2.1` (`Field_Instrument_Core v1.4.0`)
 **Python Ecosystem Target:** `v1.0.0`
 
 Welcome to the User Manual for the Magnetic Field Scanner (MFS). This guide will walk you through the user interface, calibration process, data logging capabilities, and web server connectivity.
@@ -38,7 +38,8 @@ The Wand employs a dual-strategy for zeroing out environmental magnetic interfer
 
 * **Audio Toggle:** Mutes or enables the variable-pitch audio feedback. The PWM audio frequency dynamically scales with the spatial gradient magnitude, allowing eyes-free locating.
 * **Cycle Count (CC):** Allows you to adjust the internal RM3100 Cycle Count (default `400`). Note: Because the `v5.x` architecture normalizes all raw measurements to physical nanoTeslas (`nT`), the calibration matrix is dimensionless and truly universal. You can change CC seamlessly in the field without drifting!
-* **Logging Toggle:** Starts or stops CSV data logging to the active filesystem.
+* **Logging Toggle (`Start Log` / `Stop Log`):** Starts or stops CSV survey data logging (`/log_*.csv`) to the active filesystem.
+* **Diagnostic Session Log Toggle (`Diag Log: OFF` / `Diag Log: ON`):** Controls structured `FICLOG L1` MicroSD session logging (`/logs/session_*.txt`, default `OFF`) so session logs never grow unintentionally when left powered on. Persisted via `enable_sd_session_log` in `settings.json` across reboots (also controllable via `UI ACT DIAGLOG [ON|OFF]` or `LOGCFG sd on|off`).
 * **USB-CDC CLI & Diagnostics (`fic_debug_cli.py`):** Connect via USB-CDC (`921600` baud) to run structured `FICLOG L1` diagnostics (`HEALTH`, `LIFE`, `STACK`, `LOGDUMP`, `STATUS`, `MAG`, `UI LIST`, `UI TILE`, `UI ACT`, `SHOT`, `LS`). Raw high-rate CSV console streaming is disabled by default (`enable_serial_logging: false`) and can be toggled with `CSVSTREAM ON|OFF`.
 * **Wi-Fi Settings:** Displays the current IP address for Web Server access.
 
