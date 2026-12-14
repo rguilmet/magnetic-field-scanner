@@ -1,5 +1,7 @@
 #include <stdio.h>
 #include <Arduino.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include <Field_Instrument_Core.h>
 #include "../../user_config.h"
 #include "../settings_manager/settings_manager.h"
@@ -43,6 +45,19 @@ lv_obj_t * mfs_wifi_btn = NULL;
 lv_obj_t * mfs_wifi_label = NULL;
 lv_obj_t * mfs_cc_label = NULL;
 lv_obj_t * mfs_batt_label = NULL;
+lv_obj_t * mfs_sd_label = NULL;
+lv_obj_t * mfs_tile_main = NULL;
+lv_obj_t * mfs_tile_sys = NULL;
+lv_obj_t * mfs_tile_cal = NULL;
+lv_obj_t * mfs_cc_btn = NULL;
+lv_obj_t * mfs_log_btn = NULL;
+lv_obj_t * mfs_log_label = NULL;
+lv_obj_t * mfs_bright_slider = NULL;
+lv_obj_t * mfs_vol_slider = NULL;
+lv_obj_t * mfs_gain_slider = NULL;
+lv_obj_t * mfs_rem_border_frame = NULL;
+lv_obj_t * mfs_rem_pill = NULL;
+lv_obj_t * mfs_rem_pill_label = NULL;
 
 lv_obj_t * cal_progress_bar = NULL;
 lv_obj_t * cal_status_label = NULL;
@@ -55,142 +70,14 @@ lv_obj_t * main_tv = NULL;
 static int main_tare_state = 0; // 0=RAW, 1=TARE, 2=AUTO
 bool mfs_is_calibrating = false;
 static lv_timer_t * cal_msg_timer = NULL;
+static volatile uint8_t s_active_tile_col = 0;
+static volatile int8_t  s_pending_tile_idx = -1;
+static volatile int32_t s_pending_act = MFS_UI_ACT_NONE;
+static volatile int32_t s_pending_act_arg = -1;
 
 static void mark_settings_dirty(void) {
     last_settings_change_ms = millis();
     settings_dirty = true;
-}
-
-static void wifi_status_poll_timer_cb(lv_timer_t * timer) {
-    (void)timer;
-    mfs_flush_pending_wifi_status();
-}
-
-static void vol_slider_event_cb(lv_event_t * e) {
-    lv_obj_t * slider = (lv_obj_t *)lv_event_get_target(e);
-    int vol = lv_slider_get_value(slider);
-    current_settings.volume = vol;
-    mark_settings_dirty();
-    set_audio_volume(vol);
-}
-
-static void gain_slider_event_cb(lv_event_t * e) {
-    lv_obj_t * slider = (lv_obj_t *)lv_event_get_target(e);
-    int gain = lv_slider_get_value(slider);
-    current_settings.audio_gain = gain;
-    mark_settings_dirty();
-    set_audio_gain(gain);
-}
-
-static void scan_btn_event_cb(lv_event_t * e) {
-    (void)e;
-    bool is_scanning = lv_obj_has_state(mfs_scan_btn, LV_STATE_CHECKED);
-    if (is_scanning) {
-        lv_obj_clear_state(mfs_scan_btn, LV_STATE_CHECKED);
-        lv_label_set_text(mfs_scan_label, LV_SYMBOL_PAUSE);
-        is_scanning = false;
-    } else {
-        lv_obj_add_state(mfs_scan_btn, LV_STATE_CHECKED);
-        lv_label_set_text(mfs_scan_label, LV_SYMBOL_PLAY);
-        is_scanning = true;
-    }
-    toggle_scanning(is_scanning);
-}
-
-static void wave_btn_event_cb(lv_event_t * e) {
-    (void)e;
-    current_settings.audio_waveform = (current_settings.audio_waveform + 1) % 4;
-    if (current_settings.audio_waveform == 0) lv_label_set_text(mfs_wave_label, "SQR");
-    else if (current_settings.audio_waveform == 1) lv_label_set_text(mfs_wave_label, "TRI");
-    else if (current_settings.audio_waveform == 2) lv_label_set_text(mfs_wave_label, "SIN");
-    else lv_label_set_text(mfs_wave_label, "GCM");
-    mark_settings_dirty();
-}
-
-static void mute_btn_event_cb(lv_event_t * e) {
-    (void)e;
-    if (current_settings.is_muted) {
-        lv_obj_clear_state(mfs_mute_btn, LV_STATE_CHECKED);
-        lv_label_set_text(mfs_mute_label, LV_SYMBOL_VOLUME_MAX);
-        current_settings.is_muted = false;
-        toggle_mute(false);
-    } else {
-        lv_obj_add_state(mfs_mute_btn, LV_STATE_CHECKED);
-        lv_label_set_text(mfs_mute_label, LV_SYMBOL_MUTE);
-        current_settings.is_muted = true;
-        toggle_mute(true);
-    }
-    mark_settings_dirty();
-}
-
-static void update_cc_btn_color(lv_obj_t * btn, uint16_t cc) {
-    lv_color_t color;
-    if (cc <= 200) color = lv_color_hex(0x00FFFF); // Cyan
-    else if (cc <= 400) color = lv_palette_main(LV_PALETTE_BLUE); // Default Blue
-    else if (cc <= 800) color = lv_palette_main(LV_PALETTE_PURPLE); // Purple
-    else if (cc <= 1600) color = lv_palette_main(LV_PALETTE_ORANGE); // Orange
-    else color = lv_palette_main(LV_PALETTE_RED); // Red
-
-    lv_obj_set_style_bg_color(btn, color, 0);
-}
-
-static void cycle_count_event_cb(lv_event_t * e) {
-    uint16_t c = current_settings.cycle_count;
-    // Map existing invalid values safely, and set rotation
-    if (c < 200) c = 200;
-    else if (c == 200) c = 400;
-    else if (c == 400) c = 800;
-    else if (c == 800) c = 1600;
-    else if (c == 1600) c = 3200;
-    else c = 200;
-
-    current_settings.cycle_count = c;
-    if (mfs_cc_label) {
-        char buf[12];
-        snprintf(buf, sizeof(buf), "%u", (unsigned int)c);
-        lv_label_set_text(mfs_cc_label, buf);
-    }
-    update_cc_btn_color((lv_obj_t *)lv_event_get_target(e), c);
-    mark_settings_dirty();
-    set_rm3100_cycle_count(c);
-}
-
-static void log_btn_event_cb(lv_event_t * e) {
-    lv_obj_t * btn = (lv_obj_t *)lv_event_get_target(e);
-    lv_obj_t * label = (lv_obj_t *)lv_obj_get_child(btn, 0);
-    if (lv_obj_has_state(btn, LV_STATE_CHECKED)) {
-        start_logging();
-        lv_label_set_text(label, "Stop Log");
-    } else {
-        stop_logging();
-        lv_label_set_text(label, "Start Log");
-    }
-}
-
-static void brightness_slider_cb(lv_event_t * e) {
-    lv_obj_t * slider = (lv_obj_t *)lv_event_get_target(e);
-    int percent = lv_slider_get_value(slider);
-
-    int duty = 255 - (percent * 255 / 100);
-    if (duty > 240) duty = 240;
-    if (duty < 0) duty = 0;
-
-    set_backlight_pwm((uint8_t)duty);
-
-    current_settings.brightness = percent;
-    mark_settings_dirty();
-}
-
-static void wifi_btn_event_cb(lv_event_t * e) {
-    lv_obj_t * btn = (lv_obj_t *)lv_event_get_target(e);
-    lv_obj_t * label = (lv_obj_t *)lv_obj_get_child(btn, 0);
-    if (lv_obj_has_state(btn, LV_STATE_CHECKED)) {
-        lv_label_set_text(label, "Stop Wi-Fi");
-        fic_web_portal_start();
-    } else {
-        lv_label_set_text(label, "Start Wi-Fi");
-        fic_web_portal_stop();
-    }
 }
 
 static void cal_msg_timer_cb(lv_timer_t * timer) {
@@ -203,6 +90,347 @@ static void cal_msg_timer_cb(lv_timer_t * timer) {
     }
     cal_msg_timer = NULL;
     lv_timer_del(timer);
+}
+
+static void update_cc_btn_color(lv_obj_t * btn, uint16_t cc) {
+    if (!btn) return;
+    lv_color_t color;
+    if (cc <= 200) color = lv_color_hex(0x00FFFF); // Cyan
+    else if (cc <= 400) color = lv_palette_main(LV_PALETTE_BLUE); // Default Blue
+    else if (cc <= 800) color = lv_palette_main(LV_PALETTE_PURPLE); // Purple
+    else if (cc <= 1600) color = lv_palette_main(LV_PALETTE_ORANGE); // Orange
+    else color = lv_palette_main(LV_PALETTE_RED); // Red
+
+    lv_obj_set_style_bg_color(btn, color, 0);
+}
+
+static void switch_to_tile_locked(uint8_t idx, lv_anim_enable_t anim) {
+    if (!main_tv || idx >= 3U) return;
+    lv_obj_t * tiles[3] = { mfs_tile_main, mfs_tile_sys, mfs_tile_cal };
+    if (tiles[idx]) {
+        s_active_tile_col = idx;
+        lv_tileview_set_tile(main_tv, tiles[idx], anim);
+        fic_device_life_note_tile(idx);
+    }
+}
+
+uint8_t mfs_get_active_tile_index(void) {
+    return s_active_tile_col;
+}
+
+bool mfs_select_tile_index(uint8_t idx) {
+    if (idx >= 3U) return false;
+    if (mfs_lvgl_lock(30)) {
+        switch_to_tile_locked(idx, LV_ANIM_OFF);
+        mfs_lvgl_unlock();
+        return true;
+    }
+    s_pending_tile_idx = (int8_t)idx;
+    for (int i = 0; i < 20 && s_pending_tile_idx >= 0; i++) {
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    return (s_active_tile_col == idx);
+}
+
+int mfs_get_tare_mode(void) {
+    return main_tare_state;
+}
+
+static void main_tv_changed_cb(lv_event_t * e) {
+    (void)e;
+    if (!main_tv) return;
+    lv_obj_t * act = lv_tileview_get_tile_active(main_tv);
+    uint8_t col = s_active_tile_col;
+    if (act == mfs_tile_main) col = 0;
+    else if (act == mfs_tile_sys) col = 1;
+    else if (act == mfs_tile_cal) col = 2;
+    if (col != s_active_tile_col) {
+        s_active_tile_col = col;
+        fic_device_life_note_tile(col);
+    }
+}
+
+static void apply_vol_locked(int32_t vol) {
+    if (vol < 0) vol = 0;
+    if (vol > 100) vol = 100;
+    current_settings.volume = (uint8_t)vol;
+    if (mfs_vol_slider && lv_slider_get_value(mfs_vol_slider) != vol) {
+        lv_slider_set_value(mfs_vol_slider, vol, LV_ANIM_OFF);
+    }
+    mark_settings_dirty();
+    set_audio_volume((int)vol);
+}
+
+static void apply_gain_locked(int32_t gain) {
+    if (gain < 1) gain = 1;
+    if (gain > 100) gain = 100;
+    current_settings.audio_gain = (uint8_t)gain;
+    if (mfs_gain_slider && lv_slider_get_value(mfs_gain_slider) != gain) {
+        lv_slider_set_value(mfs_gain_slider, gain, LV_ANIM_OFF);
+    }
+    mark_settings_dirty();
+    set_audio_gain((int)gain);
+}
+
+static void apply_bright_locked(int32_t percent) {
+    if (percent < 1) percent = 1;
+    if (percent > 100) percent = 100;
+    int duty = 255 - (int)(percent * 255 / 100);
+    if (duty > 240) duty = 240;
+    if (duty < 0) duty = 0;
+    set_backlight_pwm((uint8_t)duty);
+    current_settings.brightness = (uint8_t)percent;
+    if (mfs_bright_slider && lv_slider_get_value(mfs_bright_slider) != percent) {
+        lv_slider_set_value(mfs_bright_slider, percent, LV_ANIM_OFF);
+    }
+    mark_settings_dirty();
+}
+
+static void apply_scan_locked(int32_t arg) {
+    if (!mfs_scan_btn || !mfs_scan_label) return;
+    bool cur = lv_obj_has_state(mfs_scan_btn, LV_STATE_CHECKED);
+    bool next = (arg < 0) ? !cur : (arg != 0);
+    if (next) {
+        lv_obj_add_state(mfs_scan_btn, LV_STATE_CHECKED);
+        lv_label_set_text(mfs_scan_label, LV_SYMBOL_PLAY);
+    } else {
+        lv_obj_clear_state(mfs_scan_btn, LV_STATE_CHECKED);
+        lv_label_set_text(mfs_scan_label, LV_SYMBOL_PAUSE);
+    }
+    toggle_scanning(next);
+}
+
+static void apply_mute_locked(int32_t arg) {
+    if (!mfs_mute_btn || !mfs_mute_label) return;
+    bool next = (arg < 0) ? !current_settings.is_muted : (arg != 0);
+    current_settings.is_muted = next;
+    if (next) {
+        lv_obj_add_state(mfs_mute_btn, LV_STATE_CHECKED);
+        lv_label_set_text(mfs_mute_label, LV_SYMBOL_MUTE);
+    } else {
+        lv_obj_clear_state(mfs_mute_btn, LV_STATE_CHECKED);
+        lv_label_set_text(mfs_mute_label, LV_SYMBOL_VOLUME_MAX);
+    }
+    toggle_mute(next);
+    mark_settings_dirty();
+}
+
+static void apply_wave_locked(int32_t arg) {
+    uint8_t next = (arg < 0) ? (uint8_t)((current_settings.audio_waveform + 1U) % 4U) : (uint8_t)(arg % 4);
+    current_settings.audio_waveform = next;
+    if (mfs_wave_label) {
+        if (next == 0) lv_label_set_text(mfs_wave_label, "SQR");
+        else if (next == 1) lv_label_set_text(mfs_wave_label, "TRI");
+        else if (next == 2) lv_label_set_text(mfs_wave_label, "SIN");
+        else lv_label_set_text(mfs_wave_label, "GCM");
+    }
+    mark_settings_dirty();
+}
+
+static void apply_tare_locked(int32_t arg) {
+    int next = (arg < 0) ? ((main_tare_state + 1) % 3) : (int)(arg % 3);
+    if (next == 1) {
+        current_settings.auto_tare_on = false;
+        set_auto_tare(false);
+        trigger_manual_tare();
+        mark_settings_dirty();
+        main_tare_state = 1;
+        if (mfs_tare_label) lv_label_set_text(mfs_tare_label, "TARE");
+        if (mfs_tare_btn) lv_obj_set_style_bg_color(mfs_tare_btn, lv_palette_main(LV_PALETTE_RED), 0);
+    } else if (next == 2) {
+        current_settings.auto_tare_on = true;
+        set_auto_tare(true);
+        mark_settings_dirty();
+        main_tare_state = 2;
+        if (mfs_tare_label) lv_label_set_text(mfs_tare_label, "AUTO");
+        if (mfs_tare_btn) lv_obj_set_style_bg_color(mfs_tare_btn, lv_palette_main(LV_PALETTE_GREEN), 0);
+    } else {
+        current_settings.auto_tare_on = false;
+        set_auto_tare(false);
+        mark_settings_dirty();
+        reset_tare();
+        main_tare_state = 0;
+        if (mfs_tare_label) lv_label_set_text(mfs_tare_label, "RAW");
+        if (mfs_tare_btn) lv_obj_set_style_bg_color(mfs_tare_btn, lv_palette_main(LV_PALETTE_BLUE), 0);
+    }
+}
+
+static void apply_cc_locked(int32_t arg) {
+    uint16_t c = current_settings.cycle_count;
+    if (arg < 0) {
+        if (c < 200) c = 200;
+        else if (c == 200) c = 400;
+        else if (c == 400) c = 800;
+        else if (c == 800) c = 1600;
+        else if (c == 1600) c = 3200;
+        else c = 200;
+    } else if (arg == 200 || arg == 400 || arg == 800 || arg == 1600 || arg == 3200) {
+        c = (uint16_t)arg;
+    } else {
+        return;
+    }
+    current_settings.cycle_count = c;
+    if (mfs_cc_label) {
+        char buf[12];
+        snprintf(buf, sizeof(buf), "%u", (unsigned int)c);
+        lv_label_set_text(mfs_cc_label, buf);
+    }
+    update_cc_btn_color(mfs_cc_btn, c);
+    mark_settings_dirty();
+    set_rm3100_cycle_count(c);
+}
+
+static void apply_log_locked(int32_t arg) {
+    if (!mfs_log_btn || !mfs_log_label) return;
+    bool cur = lv_obj_has_state(mfs_log_btn, LV_STATE_CHECKED);
+    bool next = (arg < 0) ? !cur : (arg != 0);
+    if (next) {
+        lv_obj_add_state(mfs_log_btn, LV_STATE_CHECKED);
+        start_logging();
+        lv_label_set_text(mfs_log_label, "Stop Log");
+    } else {
+        lv_obj_clear_state(mfs_log_btn, LV_STATE_CHECKED);
+        stop_logging();
+        lv_label_set_text(mfs_log_label, "Start Log");
+    }
+}
+
+static void apply_cal_locked(int32_t arg) {
+    bool next = (arg < 0) ? !mfs_is_calibrating : (arg != 0);
+    if (next == mfs_is_calibrating) return;
+    if (next) {
+        start_on_wand_calibration();
+        mfs_is_calibrating = true;
+        if (full_cal_btn && full_cal_label) {
+            lv_obj_set_style_bg_color(full_cal_btn, lv_palette_main(LV_PALETTE_RED), 0);
+            lv_label_set_text(full_cal_label, "STOP");
+        }
+        if (cal_status_label) {
+            lv_label_set_text(cal_status_label, "Capturing Data: 0%");
+            lv_obj_set_style_text_color(cal_status_label, lv_color_hex(0xffffff), LV_PART_MAIN);
+        }
+        if (cal_progress_bar) lv_bar_set_value(cal_progress_bar, 0, LV_ANIM_OFF);
+    } else {
+        stop_on_wand_calibration();
+        mfs_is_calibrating = false;
+        if (full_cal_btn && full_cal_label) {
+            lv_obj_set_style_bg_color(full_cal_btn, lv_palette_main(LV_PALETTE_BLUE), 0);
+            lv_label_set_text(full_cal_label, "Calibrate");
+        }
+        if (cal_status_label) {
+            lv_label_set_text(cal_status_label, "Stopped");
+            lv_obj_set_style_text_color(cal_status_label, lv_color_hex(0xffffff), LV_PART_MAIN);
+        }
+        if (cal_msg_timer) lv_timer_del(cal_msg_timer);
+        cal_msg_timer = lv_timer_create(cal_msg_timer_cb, 3000, NULL);
+    }
+}
+
+static void apply_ui_action_locked(MfsUiAction_t act, int32_t arg) {
+    switch (act) {
+        case MFS_UI_ACT_SCAN:   apply_scan_locked(arg);   break;
+        case MFS_UI_ACT_MUTE:   apply_mute_locked(arg);   break;
+        case MFS_UI_ACT_WAVE:   apply_wave_locked(arg);   break;
+        case MFS_UI_ACT_TARE:   apply_tare_locked(arg);   break;
+        case MFS_UI_ACT_CC:     apply_cc_locked(arg);     break;
+        case MFS_UI_ACT_LOG:    apply_log_locked(arg);    break;
+        case MFS_UI_ACT_CAL:    apply_cal_locked(arg);    break;
+        case MFS_UI_ACT_VOL:    apply_vol_locked(arg);    break;
+        case MFS_UI_ACT_GAIN:   apply_gain_locked(arg);   break;
+        case MFS_UI_ACT_BRIGHT: apply_bright_locked(arg); break;
+        default: break;
+    }
+}
+
+bool mfs_queue_ui_action(MfsUiAction_t act, int32_t arg) {
+    if (act == MFS_UI_ACT_NONE) return false;
+    if (mfs_lvgl_lock(30)) {
+        apply_ui_action_locked(act, arg);
+        mfs_lvgl_unlock();
+        return true;
+    }
+    s_pending_act_arg = arg;
+    s_pending_act = (int32_t)act;
+    for (int i = 0; i < 20 && s_pending_act != (int32_t)MFS_UI_ACT_NONE; i++) {
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    return (s_pending_act == (int32_t)MFS_UI_ACT_NONE);
+}
+
+void mfs_drain_pending_ui_actions(void) {
+    int8_t pend_tile = s_pending_tile_idx;
+    if (pend_tile >= 0 && pend_tile < 3) {
+        switch_to_tile_locked((uint8_t)pend_tile, LV_ANIM_OFF);
+        s_pending_tile_idx = -1;
+    }
+    int32_t pend_act = s_pending_act;
+    if (pend_act != (int32_t)MFS_UI_ACT_NONE) {
+        int32_t arg = s_pending_act_arg;
+        apply_ui_action_locked((MfsUiAction_t)pend_act, arg);
+        s_pending_act = (int32_t)MFS_UI_ACT_NONE;
+    }
+}
+
+static void wifi_status_poll_timer_cb(lv_timer_t * timer) {
+    (void)timer;
+    mfs_drain_pending_ui_actions();
+    mfs_flush_pending_wifi_status();
+    mfs_flush_pending_sd_label();
+    mfs_update_rem_indicator();
+}
+
+static void vol_slider_event_cb(lv_event_t * e) {
+    lv_obj_t * slider = (lv_obj_t *)lv_event_get_target(e);
+    apply_vol_locked(lv_slider_get_value(slider));
+}
+
+static void gain_slider_event_cb(lv_event_t * e) {
+    lv_obj_t * slider = (lv_obj_t *)lv_event_get_target(e);
+    apply_gain_locked(lv_slider_get_value(slider));
+}
+
+static void scan_btn_event_cb(lv_event_t * e) {
+    (void)e;
+    bool next = !lv_obj_has_state(mfs_scan_btn, LV_STATE_CHECKED);
+    apply_scan_locked(next ? 1 : 0);
+}
+
+static void wave_btn_event_cb(lv_event_t * e) {
+    (void)e;
+    apply_wave_locked(-1);
+}
+
+static void mute_btn_event_cb(lv_event_t * e) {
+    (void)e;
+    apply_mute_locked(-1);
+}
+
+static void cycle_count_event_cb(lv_event_t * e) {
+    (void)e;
+    apply_cc_locked(-1);
+}
+
+static void log_btn_event_cb(lv_event_t * e) {
+    lv_obj_t * btn = (lv_obj_t *)lv_event_get_target(e);
+    bool want = lv_obj_has_state(btn, LV_STATE_CHECKED);
+    apply_log_locked(want ? 1 : 0);
+}
+
+static void brightness_slider_cb(lv_event_t * e) {
+    lv_obj_t * slider = (lv_obj_t *)lv_event_get_target(e);
+    apply_bright_locked(lv_slider_get_value(slider));
+}
+
+static void wifi_btn_event_cb(lv_event_t * e) {
+    lv_obj_t * btn = (lv_obj_t *)lv_event_get_target(e);
+    lv_obj_t * label = (lv_obj_t *)lv_obj_get_child(btn, 0);
+    if (lv_obj_has_state(btn, LV_STATE_CHECKED)) {
+        lv_label_set_text(label, "Stop Wi-Fi");
+        fic_web_portal_start();
+    } else {
+        lv_label_set_text(label, "Start Wi-Fi");
+        fic_web_portal_stop();
+    }
 }
 
 void show_calibration_result_msg(bool success) {
@@ -231,58 +459,12 @@ void show_calibration_result_msg(bool success) {
 
 static void main_tare_btn_event_cb(lv_event_t * e) {
     (void)e;
-    if (main_tare_state == 0) {
-        // RAW -> TARE
-        trigger_manual_tare();
-        main_tare_state = 1;
-        lv_label_set_text(mfs_tare_label, "TARE");
-        lv_obj_set_style_bg_color(mfs_tare_btn, lv_palette_main(LV_PALETTE_RED), 0);
-    } else if (main_tare_state == 1) {
-        // TARE -> AUTO
-        current_settings.auto_tare_on = true;
-        set_auto_tare(true);
-        mark_settings_dirty();
-        main_tare_state = 2;
-        lv_label_set_text(mfs_tare_label, "AUTO");
-        lv_obj_set_style_bg_color(mfs_tare_btn, lv_palette_main(LV_PALETTE_GREEN), 0);
-    } else {
-        // AUTO -> RAW
-        current_settings.auto_tare_on = false;
-        set_auto_tare(false);
-        mark_settings_dirty();
-        reset_tare();
-        main_tare_state = 0;
-        lv_label_set_text(mfs_tare_label, "RAW");
-        lv_obj_set_style_bg_color(mfs_tare_btn, lv_palette_main(LV_PALETTE_BLUE), 0);
-    }
+    apply_tare_locked(-1);
 }
 
 static void start_cal_event_cb(lv_event_t * e) {
     (void)e;
-    if (!mfs_is_calibrating) {
-        start_on_wand_calibration();
-        mfs_is_calibrating = true;
-        if (full_cal_btn && full_cal_label) {
-            lv_obj_set_style_bg_color(full_cal_btn, lv_palette_main(LV_PALETTE_RED), 0);
-            lv_label_set_text(full_cal_label, "STOP");
-        }
-        if (cal_status_label) lv_label_set_text(cal_status_label, "Capturing Data: 0%");
-        if (cal_progress_bar) lv_bar_set_value(cal_progress_bar, 0, LV_ANIM_OFF);
-    } else {
-        stop_on_wand_calibration();
-        mfs_is_calibrating = false;
-        if (full_cal_btn && full_cal_label) {
-            lv_obj_set_style_bg_color(full_cal_btn, lv_palette_main(LV_PALETTE_BLUE), 0);
-            lv_label_set_text(full_cal_label, "Calibrate");
-        }
-        if (cal_status_label) {
-            lv_label_set_text(cal_status_label, "Stopped");
-            lv_obj_set_style_text_color(cal_status_label, lv_color_hex(0xffffff), LV_PART_MAIN);
-        }
-
-        if (cal_msg_timer) lv_timer_del(cal_msg_timer);
-        cal_msg_timer = lv_timer_create(cal_msg_timer_cb, 3000, NULL);
-    }
+    apply_cal_locked(-1);
 }
 
 void create_detector_ui(void) {
@@ -290,11 +472,13 @@ void create_detector_ui(void) {
     main_tv = tv;
     lv_obj_set_style_bg_color(tv, lv_color_hex(0x1a1a1a), LV_PART_MAIN);
     lv_obj_set_scrollbar_mode(tv, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_add_event_cb(tv, main_tv_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     // =====================================
     // Tile 1: Main Detector HUD
     // =====================================
     lv_obj_t * tile1 = lv_tileview_add_tile(tv, 0, 0, LV_DIR_RIGHT);
+    mfs_tile_main = tile1;
     lv_obj_set_scrollbar_mode(tile1, LV_SCROLLBAR_MODE_OFF);
 
     mfs_title_label = lv_label_create(tile1);
@@ -471,10 +655,18 @@ void create_detector_ui(void) {
     mfs_tare_btn = lv_button_create(tile1);
     lv_obj_set_size(mfs_tare_btn, 70, 50);
     lv_obj_align(mfs_tare_btn, LV_ALIGN_TOP_MID, 40, 490);
-    lv_obj_set_style_bg_color(mfs_tare_btn, lv_palette_main(LV_PALETTE_BLUE), 0);
     lv_obj_add_event_cb(mfs_tare_btn, main_tare_btn_event_cb, LV_EVENT_CLICKED, NULL);
     mfs_tare_label = lv_label_create(mfs_tare_btn);
-    lv_label_set_text(mfs_tare_label, "RAW");
+    if (current_settings.auto_tare_on) {
+        main_tare_state = 2;
+        lv_label_set_text(mfs_tare_label, "AUTO");
+        lv_obj_set_style_bg_color(mfs_tare_btn, lv_palette_main(LV_PALETTE_GREEN), 0);
+        set_auto_tare(true);
+    } else {
+        main_tare_state = 0;
+        lv_label_set_text(mfs_tare_label, "RAW");
+        lv_obj_set_style_bg_color(mfs_tare_btn, lv_palette_main(LV_PALETTE_BLUE), 0);
+    }
     lv_obj_center(mfs_tare_label);
 
     // Date/Time Labels
@@ -494,6 +686,7 @@ void create_detector_ui(void) {
     // Tile 2: Calibration & Tracking
     // =====================================
     lv_obj_t * tile2 = lv_tileview_add_tile(tv, 2, 0, LV_DIR_LEFT);
+    mfs_tile_cal = tile2;
     lv_obj_set_scrollbar_mode(tile2, LV_SCROLLBAR_MODE_OFF);
 
     lv_obj_t * cal_title = lv_label_create(tile2);
@@ -538,6 +731,7 @@ void create_detector_ui(void) {
     // Tile 3: System, Hardware & Data
     // =====================================
     lv_obj_t * tile3 = lv_tileview_add_tile(tv, 1, 0, LV_DIR_LEFT | LV_DIR_RIGHT);
+    mfs_tile_sys = tile3;
     lv_obj_set_scrollbar_mode(tile3, LV_SCROLLBAR_MODE_OFF);
 
     lv_obj_t * sys_title = lv_label_create(tile3);
@@ -546,6 +740,12 @@ void create_detector_ui(void) {
     lv_obj_set_style_text_color(mfs_batt_label, lv_color_hex(0xffaa00), LV_PART_MAIN);
     lv_obj_set_style_text_font(mfs_batt_label, &lv_font_montserrat_16, LV_PART_MAIN);
     lv_obj_align(mfs_batt_label, LV_ALIGN_TOP_MID, 0, 90);
+
+    mfs_sd_label = lv_label_create(tile3);
+    lv_label_set_text(mfs_sd_label, "SD: --");
+    lv_obj_set_style_text_color(mfs_sd_label, lv_color_hex(0x94A3B8), LV_PART_MAIN);
+    lv_obj_set_style_text_font(mfs_sd_label, &lv_font_montserrat_14, LV_PART_MAIN);
+    lv_obj_align(mfs_sd_label, LV_ALIGN_TOP_MID, 0, 114);
 
     lv_label_set_text(sys_title, "System\n& Hardware");
     lv_obj_set_style_text_align(sys_title, LV_TEXT_ALIGN_CENTER, 0);
@@ -564,63 +764,63 @@ void create_detector_ui(void) {
     lv_obj_set_style_text_color(bright_label, lv_color_hex(0xffffff), LV_PART_MAIN);
     lv_obj_align(bright_label, LV_ALIGN_TOP_MID, 0, 140);
 
-    lv_obj_t * brightness_slider = lv_slider_create(tile3);
-    lv_obj_set_width(brightness_slider, 140);
-    lv_obj_align(brightness_slider, LV_ALIGN_TOP_MID, 0, 170);
-    lv_slider_set_range(brightness_slider, 1, 100);
-    lv_slider_set_value(brightness_slider, current_settings.brightness, LV_ANIM_OFF);
-    lv_obj_add_event_cb(brightness_slider, brightness_slider_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    mfs_bright_slider = lv_slider_create(tile3);
+    lv_obj_set_width(mfs_bright_slider, 140);
+    lv_obj_align(mfs_bright_slider, LV_ALIGN_TOP_MID, 0, 170);
+    lv_slider_set_range(mfs_bright_slider, 1, 100);
+    lv_slider_set_value(mfs_bright_slider, current_settings.brightness, LV_ANIM_OFF);
+    lv_obj_add_event_cb(mfs_bright_slider, brightness_slider_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     lv_obj_t * vol_label = lv_label_create(tile3);
     lv_label_set_text(vol_label, "Volume");
     lv_obj_set_style_text_color(vol_label, lv_color_hex(0xffffff), LV_PART_MAIN);
     lv_obj_align(vol_label, LV_ALIGN_TOP_MID, 0, 210);
 
-    lv_obj_t * vol_slider = lv_slider_create(tile3);
-    lv_obj_set_width(vol_slider, 140);
-    lv_obj_align(vol_slider, LV_ALIGN_TOP_MID, 0, 240);
-    lv_slider_set_range(vol_slider, 0, 100);
-    lv_slider_set_value(vol_slider, current_settings.volume, LV_ANIM_OFF);
-    lv_obj_add_event_cb(vol_slider, vol_slider_event_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    mfs_vol_slider = lv_slider_create(tile3);
+    lv_obj_set_width(mfs_vol_slider, 140);
+    lv_obj_align(mfs_vol_slider, LV_ALIGN_TOP_MID, 0, 240);
+    lv_slider_set_range(mfs_vol_slider, 0, 100);
+    lv_slider_set_value(mfs_vol_slider, current_settings.volume, LV_ANIM_OFF);
+    lv_obj_add_event_cb(mfs_vol_slider, vol_slider_event_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     lv_obj_t * gain_label = lv_label_create(tile3);
     lv_label_set_text(gain_label, "Audio Gain");
     lv_obj_set_style_text_color(gain_label, lv_color_hex(0xffffff), LV_PART_MAIN);
     lv_obj_align(gain_label, LV_ALIGN_TOP_MID, 0, 280);
 
-    lv_obj_t * gain_slider = lv_slider_create(tile3);
-    lv_obj_set_width(gain_slider, 140);
-    lv_obj_align(gain_slider, LV_ALIGN_TOP_MID, 0, 310);
-    lv_slider_set_range(gain_slider, 1, 100);
-    lv_slider_set_value(gain_slider, current_settings.audio_gain, LV_ANIM_OFF);
-    lv_obj_add_event_cb(gain_slider, gain_slider_event_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    mfs_gain_slider = lv_slider_create(tile3);
+    lv_obj_set_width(mfs_gain_slider, 140);
+    lv_obj_align(mfs_gain_slider, LV_ALIGN_TOP_MID, 0, 310);
+    lv_slider_set_range(mfs_gain_slider, 1, 100);
+    lv_slider_set_value(mfs_gain_slider, current_settings.audio_gain, LV_ANIM_OFF);
+    lv_obj_add_event_cb(mfs_gain_slider, gain_slider_event_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     lv_obj_t * roller_label = lv_label_create(tile3);
     lv_label_set_text(roller_label, "Cycle Counts");
     lv_obj_set_style_text_color(roller_label, lv_color_hex(0xffffff), LV_PART_MAIN);
     lv_obj_align(roller_label, LV_ALIGN_TOP_MID, 0, 360);
 
-    lv_obj_t * cc_btn = lv_button_create(tile3);
-    lv_obj_set_size(cc_btn, 140, 40);
-    lv_obj_align(cc_btn, LV_ALIGN_TOP_MID, 0, 390);
-    lv_obj_add_event_cb(cc_btn, cycle_count_event_cb, LV_EVENT_CLICKED, NULL);
-    mfs_cc_label = lv_label_create(cc_btn);
+    mfs_cc_btn = lv_button_create(tile3);
+    lv_obj_set_size(mfs_cc_btn, 140, 40);
+    lv_obj_align(mfs_cc_btn, LV_ALIGN_TOP_MID, 0, 390);
+    lv_obj_add_event_cb(mfs_cc_btn, cycle_count_event_cb, LV_EVENT_CLICKED, NULL);
+    mfs_cc_label = lv_label_create(mfs_cc_btn);
     {
         char cc_buf[12];
         snprintf(cc_buf, sizeof(cc_buf), "%u", (unsigned int)current_settings.cycle_count);
         lv_label_set_text(mfs_cc_label, cc_buf);
     }
     lv_obj_center(mfs_cc_label);
-    update_cc_btn_color(cc_btn, current_settings.cycle_count);
+    update_cc_btn_color(mfs_cc_btn, current_settings.cycle_count);
 
-    lv_obj_t * log_btn = lv_button_create(tile3);
-    lv_obj_set_size(log_btn, 140, 40);
-    lv_obj_align(log_btn, LV_ALIGN_TOP_MID, 0, 465);
-    lv_obj_set_checkable(log_btn, true);
-    lv_obj_add_event_cb(log_btn, log_btn_event_cb, LV_EVENT_VALUE_CHANGED, NULL);
-    lv_obj_t * log_label = lv_label_create(log_btn);
-    lv_label_set_text(log_label, "Start Log");
-    lv_obj_center(log_label);
+    mfs_log_btn = lv_button_create(tile3);
+    lv_obj_set_size(mfs_log_btn, 140, 40);
+    lv_obj_align(mfs_log_btn, LV_ALIGN_TOP_MID, 0, 465);
+    lv_obj_set_checkable(mfs_log_btn, true);
+    lv_obj_add_event_cb(mfs_log_btn, log_btn_event_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    mfs_log_label = lv_label_create(mfs_log_btn);
+    lv_label_set_text(mfs_log_label, "Start Log");
+    lv_obj_center(mfs_log_label);
 
     mfs_wifi_btn = lv_button_create(tile3);
     lv_obj_set_size(mfs_wifi_btn, 140, 40);
@@ -641,6 +841,37 @@ void create_detector_ui(void) {
     lv_obj_set_style_text_color(mfs_ip_label, lv_color_hex(0xffffff), LV_PART_MAIN);
     lv_obj_set_style_text_font(mfs_ip_label, &lv_font_montserrat_16, LV_PART_MAIN);
     lv_obj_align(mfs_ip_label, LV_ALIGN_TOP_MID, 0, 585);
+
+    mfs_rem_border_frame = lv_obj_create(lv_layer_top());
+    lv_obj_set_pos(mfs_rem_border_frame, 0, 0);
+    lv_obj_set_size(mfs_rem_border_frame, MFS_LCD_H_RES, MFS_LCD_V_RES);
+    lv_obj_set_style_bg_opa(mfs_rem_border_frame, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_color(mfs_rem_border_frame, lv_color_hex(0xE040FB), 0);
+    lv_obj_set_style_border_width(mfs_rem_border_frame, 2, 0);
+    lv_obj_set_style_radius(mfs_rem_border_frame, 0, 0);
+    lv_obj_set_style_pad_all(mfs_rem_border_frame, 0, 0);
+    lv_obj_set_scrollbar_mode(mfs_rem_border_frame, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_set_scrollable(mfs_rem_border_frame, false);
+    lv_obj_set_clickable(mfs_rem_border_frame, false);
+    lv_obj_set_hidden(mfs_rem_border_frame, true);
+
+    mfs_rem_pill = lv_obj_create(lv_layer_top());
+    lv_obj_set_size(mfs_rem_pill, 38, 16);
+    lv_obj_align(mfs_rem_pill, LV_ALIGN_TOP_RIGHT, -4, 3);
+    lv_obj_set_style_bg_color(mfs_rem_pill, lv_color_hex(0xE040FB), 0);
+    lv_obj_set_style_bg_opa(mfs_rem_pill, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(mfs_rem_pill, 0, 0);
+    lv_obj_set_style_radius(mfs_rem_pill, 4, 0);
+    lv_obj_set_style_pad_all(mfs_rem_pill, 0, 0);
+    lv_obj_set_scrollbar_mode(mfs_rem_pill, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_set_scrollable(mfs_rem_pill, false);
+    lv_obj_set_clickable(mfs_rem_pill, false);
+    mfs_rem_pill_label = lv_label_create(mfs_rem_pill);
+    lv_label_set_text(mfs_rem_pill_label, "REM");
+    lv_obj_set_style_text_font(mfs_rem_pill_label, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(mfs_rem_pill_label, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_center(mfs_rem_pill_label);
+    lv_obj_set_hidden(mfs_rem_pill, true);
 
     lv_timer_create(wifi_status_poll_timer_cb, 250, NULL);
 

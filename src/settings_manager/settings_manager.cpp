@@ -36,9 +36,11 @@ struct SystemSettings current_settings = {
     0,      // audio_waveform (0=Square)
     "Your_SSID",      // wifi_ssid
     "Your_PASSWORD",  // wifi_password
-    true,             // enable_serial_logging
+    false,            // enable_serial_logging
     "UTC",            // timezone_label
-    0.0f              // mag_declination_deg
+    0.0f,             // mag_declination_deg
+    false,            // remote_cmd_enabled
+    ""                // remote_cmd_token
 };
 
 volatile bool settings_dirty = false;
@@ -71,6 +73,11 @@ static void apply_settings_doc(const JsonDocument &doc) {
         current_settings.timezone_label[sizeof(current_settings.timezone_label) - 1] = '\0';
     }
     if (!doc["mag_declination_deg"].isNull()) current_settings.mag_declination_deg = doc["mag_declination_deg"];
+    if (doc["remote_cmd_enabled"].is<bool>()) current_settings.remote_cmd_enabled = doc["remote_cmd_enabled"].as<bool>();
+    if (doc["remote_cmd_token"].is<const char *>()) {
+        strncpy(current_settings.remote_cmd_token, doc["remote_cmd_token"].as<const char *>(), sizeof(current_settings.remote_cmd_token) - 1U);
+        current_settings.remote_cmd_token[sizeof(current_settings.remote_cmd_token) - 1U] = '\0';
+    }
 }
 
 extern "C" void load_settings(void) {
@@ -83,16 +90,18 @@ extern "C" void load_settings(void) {
     if (!loaded) {
         loaded = fic_json_load_with_recovery(FFat, "/settings.json", "/settings.json.bak", "/settings.json.tmp", doc, NULL);
         if (loaded && sd_card_mounted) {
-            Serial.println("Loaded settings.json from FFat fallback (will save to SD later)");
+            FIC_LOG_EVT(FIC_CAT_STOR, "settings_src=FFAT_FALLBACK");
         }
     }
     if (log_mux) xSemaphoreGive(log_mux);
 
     if (!loaded) {
-        Serial.println("No settings.json found, using defaults.");
+        FIC_LOG_EVT(FIC_CAT_STOR, "settings_src=DEFAULTS");
+        fic_log_ctrl_set_tz(current_settings.minutesOffsetToUTC, current_settings.timezone_label);
         return;
     }
     apply_settings_doc(doc);
+    fic_log_ctrl_set_tz(current_settings.minutesOffsetToUTC, current_settings.timezone_label);
 }
 
 extern "C" void save_settings(void) {
@@ -113,6 +122,8 @@ extern "C" void save_settings(void) {
     doc["enable_serial_logging"] = current_settings.enable_serial_logging;
     doc["timezonelabel"] = current_settings.timezone_label;
     doc["mag_declination_deg"] = current_settings.mag_declination_deg;
+    doc["remote_cmd_enabled"] = current_settings.remote_cmd_enabled;
+    doc["remote_cmd_token"] = current_settings.remote_cmd_token;
 
     String output;
     serializeJson(doc, output);
@@ -127,9 +138,9 @@ extern "C" void save_settings(void) {
     if (log_mux) xSemaphoreGive(log_mux);
 
     if (sd_card_mounted && sd_ok) {
-        Serial.println("Settings saved to SD Card.");
+        FIC_LOG_EVT(FIC_CAT_STOR, "settings_save=SD");
     } else {
-        Serial.println("Settings saved to FFat.");
+        FIC_LOG_EVT(FIC_CAT_STOR, "settings_save=FFAT");
     }
 }
 
@@ -151,13 +162,13 @@ extern "C" void load_calibration(void) {
     if (!loaded) {
         loaded = fic_json_load_with_recovery(FFat, "/calibration.json", "/calibration.json.bak", "/calibration.json.tmp", doc, NULL);
         if (loaded && sd_card_mounted) {
-            Serial.println("Loaded calibration.json from FFat fallback (will save to SD later)");
+            FIC_LOG_EVT(FIC_CAT_STOR, "cal_src=FFAT_FALLBACK");
         }
     }
     if (log_mux) xSemaphoreGive(log_mux);
 
     if (!loaded) {
-        Serial.println("No calibration.json found. Creating default...");
+        FIC_LOG_EVT(FIC_CAT_STOR, "cal_src=DEFAULTS");
         return;
     }
 
@@ -242,8 +253,20 @@ extern "C" void save_calibration(float ref_hard[3], float ref_soft[3][3], float 
     if (log_mux) xSemaphoreGive(log_mux);
 
     if (wrote) {
-        Serial.println("Calibration saved!");
+        FIC_LOG_EVT(FIC_CAT_STOR, "cal_save=OK");
     } else {
-        Serial.println("Failed to open calibration.json for writing");
+        FIC_LOG_FLT(FIC_LVL_WARN, FIC_CAT_STOR, "err=CAL_SAVE_FAIL");
     }
+}
+
+extern "C" bool settings_is_remote_cmd_enabled(void) {
+    return current_settings.remote_cmd_enabled;
+}
+
+extern "C" bool settings_get_remote_cmd_token(char *token_out, size_t token_sz) {
+    if (token_out == nullptr || token_sz == 0U) {
+        return false;
+    }
+    snprintf(token_out, token_sz, "%s", current_settings.remote_cmd_token);
+    return (token_out[0] != '\0');
 }

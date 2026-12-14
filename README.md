@@ -1,7 +1,7 @@
 # Magnetic Field Scanner (MFS) Wand
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
-[![Firmware](https://img.shields.io/badge/Firmware-v6.0.1-green.svg)]()
+[![Firmware](https://img.shields.io/badge/Firmware-v6.1.0-green.svg)]()
 [![Platform](https://img.shields.io/badge/Platform-ESP32--S3-orange.svg)]()
 [![Build](https://img.shields.io/badge/Build-Arduino%20|%20PlatformIO-lightgrey.svg)]()
 
@@ -72,13 +72,14 @@ Used to handle low-speed/static signals to conserve MCU pins:
 
 ## Software Architecture (v6.x)
 
-Built on top of [`Field_Instrument_Core`](https://github.com/rguilmet/field-instrument-core) (`>= v1.1.1`) and FreeRTOS under a unified dual-core & memory contract:
+Built on top of [`Field_Instrument_Core`](https://github.com/rguilmet/field-instrument-core) (`>= v1.3.2`) and FreeRTOS under a unified dual-core & memory contract:
 
 ### 1. Synchronized POLL Architecture & Unified FreeRTOS Contract
-The `v6.x` architecture delegates hardware BSP, I2C fault recovery, LVGL port/PSRAM isolation, RTC, web portal, 9-DOF Madgwick math, matrix calibration math, and lock-free BMP screenshots to `Field_Instrument_Core`:
+The `v6.x` architecture delegates hardware BSP, I2C fault recovery, LVGL port/PSRAM isolation, RTC, web portal, 9-DOF Madgwick math, matrix calibration math, lock-free BMP screenshots, and `FICLOG L1` observability to `Field_Instrument_Core`:
 * **Core `0` (`FIC_CORE_ACQ`):** Runs the Wi-Fi/TCP-IP stack and `SensorTask` (`FIC_PRIO_UI_FEED = 2`). `SensorTask` broadcasts simultaneous `REG_POLL` commands across `I2C0` (`200 kHz`) and sleeps at `0%` CPU until both hardware `DRDY` GPIO interrupts assert before reading `Tip` (`0x23`), `Ref` (`0x21`), and `QMI8658` (`0x6B`).
-* **Core `1` (`FIC_CORE_UI`):** Strictly prioritizes real-time I2S `ES8311` audio (`AudioTask` at `FIC_PRIO_AUDIO = 4`) above `LVGL` rendering (`FIC_PRIO_LVGL = 3` with `16`-strip `<= 16 KB` DMA flushes and `I2C1` `0x3B` touch), UI feed / power tasks (`DisplayTask`, `mfs_button_pwr_task` at `FIC_PRIO_UI_FEED = 2`), and Priority-1 `loop()` background web portal polling + `5 s` debounced `save_settings()` persistence.
-* **Resilient `I2C0`/`I2C1` & Internal `DRAM0` Isolation:** Enforces recursive bus mutexes, 18-clock GPIO SCL bus-clear, sentinel glitch detection, and RM3100 `I2C0` recovery hooks, while routing LVGL widget allocations `>= 64 B` to Octal PSRAM (`16%` static `DRAM0` / `~162 KB` free internal heap post-setup).
+* **Core `1` (`FIC_CORE_UI`):** Strictly prioritizes real-time I2S `ES8311` audio (`AudioTask` at `FIC_PRIO_AUDIO = 4`) above `LVGL` rendering (`FIC_PRIO_LVGL = 3` with `16`-strip `<= 16 KB` DMA flushes and `I2C1` `0x3B` touch), UI feed / power tasks (`DisplayTask` with `50 ms` pending-action service loop, `mfs_button_pwr_task` at `FIC_PRIO_UI_FEED = 2`), and Priority-1 `10 KB` `loop()` background web portal polling + `fic_log_ctrl` SD flushing + `fic_cmd_router` serial CLI + `5 s` debounced `save_settings()` persistence.
+* **Resilient `I2C0`/`I2C1` & Internal `DRAM0` Isolation:** Enforces recursive bus mutexes, 18-clock GPIO SCL bus-clear, sentinel glitch detection, and RM3100 `I2C0` recovery hooks, while routing LVGL widget allocations `>= 64 B` and `32 KB` diagnostic log rings to Octal PSRAM (`17%` static `DRAM0` / `~130 KB` free internal heap with Wi-Fi active).
+* **Observability (`FICLOG L1`) & Virtual UI Control:** Streams zero-stack `L1` records, `60 s` `FIC_LOG_AGG` KPIs, and `fic_device_life` forensics to `/logs/` on SPI MicroSD (`"/sdcard"`), with USB-CDC CLI (`fic_debug_cli.py`), opt-in HTTP `/api/health` + `/api/cmd` (`remote_cmd_enabled` defaults to `false`), `12` logical `UI ACT` controls, and the top-layer magenta `REM` armed border/pill.
 
 ### 2. Deep Mathematics: Kabsch & Madgwick Algorithms
 To achieve survey-grade spatial accuracy, the ESP32 executes ellipsoid matrix calibration and 9-axis sensor fusion using `Field_Instrument_Core`'s shared math primitives:
@@ -147,7 +148,7 @@ The static control pins for the LCD and IMU were aggressively offloaded to the T
 ### Prerequisites
 * **Environment:** Arduino IDE v2+ or `arduino-cli`.
 * **Core:** ESP32 Board Package v3.3.x (`esp32:esp32`, ESP-IDF v5 based).
-* **Shared BSP Library:** [`Field_Instrument_Core`](https://github.com/rguilmet/field-instrument-core) `>= v1.1.0` installed under `Documents/Arduino/libraries/Field_Instrument_Core` (plus `lvgl v9.6.x`, `ArduinoJson v7.x`, and `SensorLib`).
+* **Shared BSP Library:** [`Field_Instrument_Core`](https://github.com/rguilmet/field-instrument-core) `>= v1.3.2` installed under `Documents/Arduino/libraries/Field_Instrument_Core` (plus `lvgl v9.6.x`, `ArduinoJson v7.x`, and `SensorLib`).
 * **Hardware Datasheets & Articles:** Archived centrally in [`Field_Instrument_Reference`](https://github.com/rguilmet/field-instrument-reference) (`datasheets/RM3100`, `datasheets/Waveshare-ESP32-S3-Touch-LCD-3.49-v2`, `articles/RM3100`, `articles/I2C`, etc.).
 * **Standalone Pre-Core Archive:** The final self-contained standalone firmware release prior to `Field_Instrument_Core` extraction is preserved at Git tag `v5.1.15`.
 
@@ -160,7 +161,7 @@ The static control pins for the LCD and IMU were aggressively offloaded to the T
 * **Core Debug Level:** None (for performance)
 
 ### Compilation Note
-All code files adhere to strict Semantic Versioning (`vX.Y.Z`) rules enforced at every iteration. Ensure you are building the latest `user_config.h` baseline alongside `Field_Instrument_Core >= v1.1.0`.
+All code files adhere to strict Semantic Versioning (`vX.Y.Z`) rules enforced at every iteration. Ensure you are building the latest `user_config.h` baseline alongside `Field_Instrument_Core >= v1.3.2`.
 
 ## Open Source & Contributing
 This project is open-sourced under the **GPLv3 License**. See [LICENSE](LICENSE) for details.

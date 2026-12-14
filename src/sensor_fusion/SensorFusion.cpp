@@ -94,7 +94,7 @@ SensorFusionOutput SensorFusion::processUpdate(Vector3Float& tip, Vector3Float& 
         auto_tare_y = 0.0f;
         auto_tare_z = 0.0f;
         tare_requested = false;
-        Serial.println("Manual Tare complete! Baseline zeroed.");
+        FIC_LOG_EVT(FIC_CAT_APP1, "tare=MANUAL");
         return out; // Calling function must handle this blank return or skip
     }
 
@@ -164,7 +164,7 @@ SensorFusionOutput SensorFusion::processUpdate(Vector3Float& tip, Vector3Float& 
                 _cal_config->gyr_offset[1] = g_my / 50.0f;
                 _cal_config->gyr_offset[2] = g_mz / 50.0f;
                 if (!has_printed_tare) {
-                    Serial.println("DYNAMIC AUTO-ZERO: Gyro bias updated!");
+                    FIC_LOG_EVT(FIC_CAT_APP1, "gyro_foc=UPDATED");
                     has_printed_tare = true;
                 }
                 stable_ticks = 40; 

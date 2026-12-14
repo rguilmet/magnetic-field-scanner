@@ -38,9 +38,25 @@ extern lv_obj_t * mfs_wifi_btn;
 extern lv_obj_t * mfs_wifi_label;
 extern lv_obj_t * mfs_cc_label;
 extern lv_obj_t * mfs_batt_label;
+extern lv_obj_t * mfs_sd_label;
+extern lv_obj_t * mfs_tile_main;
+extern lv_obj_t * mfs_tile_sys;
+extern lv_obj_t * mfs_tile_cal;
+extern lv_obj_t * mfs_cc_btn;
+extern lv_obj_t * mfs_log_btn;
+extern lv_obj_t * mfs_log_label;
+extern lv_obj_t * mfs_bright_slider;
+extern lv_obj_t * mfs_vol_slider;
+extern lv_obj_t * mfs_gain_slider;
+extern lv_obj_t * mfs_rem_border_frame;
+extern lv_obj_t * mfs_rem_pill;
+extern lv_obj_t * mfs_rem_pill_label;
 extern bool       mfs_is_calibrating;
 
 void mfs_flush_pending_wifi_status(void);
+void mfs_flush_pending_sd_label(void);
+void mfs_drain_pending_ui_actions(void);
+void mfs_update_rem_indicator(void);
 
 #ifdef __cplusplus
 }

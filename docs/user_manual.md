@@ -1,8 +1,8 @@
 # Magnetic Field Scanner (MFS) - User Manual
 
-**Document Version:** `v5.2.0`
-**Last Updated:** October 06, 2026
-**Firmware Target:** `v5.1.15`
+**Document Version:** `v6.1.0`
+**Last Updated:** December 13, 2026
+**Firmware Target:** `v6.1.0` (`Field_Instrument_Core v1.3.2`)
 **Python Ecosystem Target:** `v1.0.0`
 
 Welcome to the User Manual for the Magnetic Field Scanner (MFS). This guide will walk you through the user interface, calibration process, data logging capabilities, and web server connectivity.
@@ -22,7 +22,8 @@ The MFS features a touchscreen interface driven by LVGL. The interface is design
   * **Negative Halo (Left/Blue Arc):** Indicates the wand is sweeping the return-path field lines (the "halo") just off to the side of a vertical property pin.
   * **Positive Peak (Right/Red Arc):** Indicates the wand is dead-center over a South pole (top of a property pin), triggering the "FERROUS PIN" identification label.
 * **Live Telemetry:** The central labels display the precise absolute magnitude in NanoTeslas (nT), cleanly formatted with thousands separators.
-* **Battery & Storage:** Status labels in the hardware tab show battery voltage and logging status.
+* **Battery & Storage:** Status labels in the `System & Hardware` tab show live battery voltage and MicroSD Free/Total capacity (`SD: Free/Total`), plus active logging and Wi-Fi IP status.
+* **Remote Armed Indicator (`REM`):** When `"remote_cmd_enabled": true` is configured in `settings.json` and the Wi-Fi portal is active, the screen displays a `2 px` magenta border and a top-right `REM` pill (flashing on incoming HTTP commands). By default (`"remote_cmd_enabled": false`), HTTP remote control is disarmed and only read-only `/api/health` is active.
 
 ### Calibration & Tracking (Tare Operations)
 | ![Ready](images/Magnetic%20Field%20Scanner%20-%20Calibration%20Screen%20-%20Ready%20-%20v5.1.13.png) | ![Capturing Data](images/Magnetic%20Field%20Scanner%20-%20%20Calibration%20Screen%20-%20Capturing%20Data.png) | ![Stopped](images/Magnetic%20Field%20Scanner%20-%20Calibration%20Screen%20-Stopped.png) |
@@ -38,6 +39,7 @@ The Wand employs a dual-strategy for zeroing out environmental magnetic interfer
 * **Audio Toggle:** Mutes or enables the variable-pitch audio feedback. The PWM audio frequency dynamically scales with the spatial gradient magnitude, allowing eyes-free locating.
 * **Cycle Count (CC):** Allows you to adjust the internal RM3100 Cycle Count (default `400`). Note: Because the `v5.x` architecture normalizes all raw measurements to physical nanoTeslas (`nT`), the calibration matrix is dimensionless and truly universal. You can change CC seamlessly in the field without drifting!
 * **Logging Toggle:** Starts or stops CSV data logging to the active filesystem.
+* **USB-CDC CLI & Diagnostics (`fic_debug_cli.py`):** Connect via USB-CDC (`921600` baud) to run structured `FICLOG L1` diagnostics (`HEALTH`, `LIFE`, `STACK`, `LOGDUMP`, `STATUS`, `MAG`, `UI LIST`, `UI TILE`, `UI ACT`, `SHOT`, `LS`). Raw high-rate CSV console streaming is disabled by default (`enable_serial_logging: false`) and can be toggled with `CSVSTREAM ON|OFF`.
 * **Wi-Fi Settings:** Displays the current IP address for Web Server access.
 
 ---

@@ -9,9 +9,11 @@ struct MagData {
 
 #include <math.h>
 #include <stdarg.h>
+#include <time.h>
 #include "user_config.h"
 #include <Field_Instrument_Core.h>
 #include <boards/waveshare_s3_349_v3.h>
+#include "src/diag/mfs_diag.h"
 #include "src/lvgl_port/lvgl_port.h"
 #include "src/button_bsp/button_bsp.h"
 #include "src/settings_manager/settings_manager.h"
@@ -23,12 +25,19 @@ struct MagData {
 #include <FFat.h>
 #include <SPI.h>
 
+SET_LOOP_TASK_STACK_SIZE(10 * 1024);
+
 extern SemaphoreHandle_t log_mux;
 esp_io_expander_handle_t io_expander = NULL;
 bool sd_card_mounted = false;
 static bool ffat_mounted = false;
 static bool is_vbatpowerflag = false;
 static FicBoardProfile_t s_board_cfg;
+static TaskHandle_t s_pwr_task_h     = NULL;
+static TaskHandle_t s_sensor_task_h  = NULL;
+static TaskHandle_t s_audio_task_h   = NULL;
+static TaskHandle_t s_display_task_h = NULL;
+static TaskHandle_t s_battery_task_h = NULL;
 
 // Valid Hardwired 7-bit Addresses
 #define ADDR_TIP        0x23
@@ -46,16 +55,6 @@ i2c_master_dev_handle_t rm3100_mid_handle = NULL;
 #define REG_CCX         0x04 // Cycle Count Register start
 #define REG_RESULTS     0x24
 #define REG_TMRC        0x0B // First byte of X-axis output
-
-static int mfs_printf(const char *fmt, ...) {
-    char buf[256];
-    va_list args;
-    va_start(args, fmt);
-    int n = vsnprintf(buf, sizeof(buf), fmt, args);
-    va_end(args);
-    Serial.print(buf);
-    return n;
-}
 
 // LEDC Backlight Control (Arduino wrapper for LVGL port)
 extern "C" void init_backlight_pwm(void) {
@@ -216,7 +215,7 @@ extern "C" {
 
     void reset_calibration() {
         sensorFusion.resetTare();
-        Serial.println("Calibration reset! Showing raw readings.");
+        FIC_LOG_EVT(FIC_CAT_APP1, "tare=RESET");
     }
 }
 
@@ -255,6 +254,7 @@ extern "C" void start_on_wand_calibration(void) {
     calibration_point_count = 0;
     start_calibration_logging();
     is_calibrating = true;
+    fic_device_life_note_phase("CAL");
 }
 
 extern "C" void stop_on_wand_calibration(void) {
@@ -262,6 +262,7 @@ extern "C" void stop_on_wand_calibration(void) {
     is_calibrating = false;
     stop_logging(); // This closes the file
     rename_calibration_file_to_stopped();
+    fic_device_life_note_phase("RUN");
 }
 
 void task_sensor_read(void *pvParameters) {
@@ -278,7 +279,7 @@ void task_sensor_read(void *pvParameters) {
             pending_cycle_count = 0;
             current_cycle_count = count;
 
-            Serial.printf("Updating cycle count to %d...\n", count);
+            FIC_LOG_EVT(FIC_CAT_APP0, "cc_set=%u", (unsigned)count);
 
             // 1. Re-initialize both sensors (Writes CC registers, leaves in IDLE)
             initRM3100(rm3100_tip_handle);
@@ -299,7 +300,7 @@ void task_sensor_read(void *pvParameters) {
                 }
             }
 
-            Serial.println("Cycle count update complete.");
+            FIC_LOG_EVT(FIC_CAT_APP0, "cc_ready=%u", (unsigned)count);
         }
 
         if (!is_scanning) {
@@ -352,11 +353,13 @@ void task_sensor_read(void *pvParameters) {
             last_ref = ref;
 
             if (slew_glitch) {
+                mfs_diag_note_slew_drop();
                 continue;
             }
 
             if (consecutive_same_reads > 10) {
-                Serial.println("Sensor lockup detected (stuck data or dead I2C)! Resetting...");
+                fic_device_life_note_fault();
+                FIC_LOG_RL(5000U, FIC_REC_FLT, FIC_LVL_WARN, FIC_CAT_APP0, "err=RM3100_STUCK;action=REINIT");
 
                 uint8_t dummy[9];
                 fic_i2c_read_buff(rm3100_tip_handle, REG_RESULTS, dummy, 9);
@@ -422,6 +425,21 @@ void task_sensor_read(void *pvParameters) {
             ui_data.auto_tare_on = sensorFusion.isAutoTareEnabled();
             ui_data.battery_voltage = current_battery_voltage;
 
+            {
+                static uint32_t s_sample_seq = 0U;
+                s_sample_seq = s_sample_seq + 1U;
+                MfsLiveTelemetry_t telem = {};
+                telem.nt           = ui_data.nt;
+                telem.mag          = ui_data.mag;
+                telem.true_z       = ui_data.trueZ;
+                telem.azimuth      = ui_data.azimuth;
+                telem.elevation    = ui_data.elevation;
+                telem.is_pin       = ui_data.is_pin;
+                telem.bat_v        = current_battery_voltage;
+                telem.sample_count = s_sample_seq;
+                mfs_diag_update_telemetry(&telem);
+            }
+
             Vector3Float calibration_offset = sensorFusion.getCalibrationOffset();
 
             xQueueOverwrite(audioQueue, &magnitude);
@@ -468,13 +486,14 @@ void task_sensor_read(void *pvParameters) {
                     force_audio_tone = 1500;
                     is_calibrating = false;
                     stop_logging();
-                    Serial.println("Calibration data gathered, launching processing task...");
+                    FIC_LOG_EVT(FIC_CAT_APP2, "cal_capture=DONE;pts=%d", CALIBRATION_POINTS);
 
                     xTaskCreatePinnedToCore(
                         [](void *arg) {
                             (void)arg;
                             bool success = process_calibration_file();
                             show_calibration_result_msg(success);
+                            fic_device_life_note_phase("RUN");
                             vTaskDelete(NULL);
                         },
                         "CalProcess",
@@ -493,7 +512,9 @@ void task_sensor_read(void *pvParameters) {
 
             xQueueOverwrite(gradientQueue, &ui_data);
         } else {
-            Serial.println("Sensor lockup detected (DRDY timeout)! Resetting...");
+            mfs_diag_note_drdy_timeout();
+            fic_device_life_note_fault();
+            FIC_LOG_RL(5000U, FIC_REC_FLT, FIC_LVL_WARN, FIC_CAT_APP0, "err=DRDY_TIMEOUT;action=REINIT");
 
             uint8_t dummy[9];
             if (digitalRead(MFS_PIN_RM3100_TIP_DRDY) == HIGH) {
@@ -515,12 +536,13 @@ void task_display_update(void *pvParameters) {
     ui_data.cal_progress = 0;
 
     for (;;) {
-        // Wait for new data from the queue, blocking indefinitely
-        if (xQueueReceive(gradientQueue, &ui_data, portMAX_DELAY) == pdPASS) {
+        if (xQueueReceive(gradientQueue, &ui_data, pdMS_TO_TICKS(50)) == pdPASS) {
             update_detector_ui(&ui_data);
+            // Limit UI updates to ~30 FPS to prevent locking up LVGL's renderer
+            vTaskDelay(pdMS_TO_TICKS(33));
+        } else {
+            mfs_ui_service_tick();
         }
-        // Limit UI updates to ~30 FPS to prevent locking up LVGL's renderer
-        vTaskDelay(pdMS_TO_TICKS(33));
     }
 }
 
@@ -682,15 +704,26 @@ static bool mfs_get_wifi_creds_cb(char *ssid_out, size_t ssid_sz, char *pass_out
     return true;
 }
 
+static void mfs_on_ntp_set_time_cb(uint16_t year, uint8_t month, uint8_t day,
+                                   uint8_t hour, uint8_t minute, uint8_t second) {
+    fic_rtc_set_time(year, month, day, hour, minute, second);
+    fic_log_ctrl_note_clock_sync("NTP");
+    time_t now_utc = time(NULL);
+    if (now_utc >= 1735689600L) {
+        fic_device_life_note_utc_valid((uint32_t)now_utc);
+    }
+}
+
 static void mfs_web_file_uploaded_cb(const char *filename, const char *fs_key) {
     (void)fs_key;
     if (filename == NULL) return;
     if (strstr(filename, "calibration.json") != NULL) {
         load_calibration();
-        Serial.println("[PORTAL] Reloaded calibration.json after upload");
+        FIC_LOG_EVT(FIC_CAT_NET, "portal_upload=calibration.json;reloaded=1");
     } else if (strstr(filename, "settings.json") != NULL) {
         load_settings();
-        Serial.println("[PORTAL] Reloaded settings.json after upload");
+        mfs_diag_sync_tz();
+        FIC_LOG_EVT(FIC_CAT_NET, "portal_upload=settings.json;reloaded=1");
     }
 }
 
@@ -702,7 +735,26 @@ static void mfs_screenshot_timestamp_cb(char *buf, size_t max_len) {
     get_formatted_timestamp(buf, max_len, false);
 }
 
-static void take_screenshot_to_sd(void) {
+static uint64_t mfs_shot_free_kb_cb(fs::FS *fs) {
+    if (fs == (fs::FS *)&SD && sd_card_mounted) {
+        uint64_t free_b = 0ULL;
+        return mfs_sd_get_space_bytes(nullptr, &free_b) ? (free_b / 1024ULL) : 0ULL;
+    }
+    if (fs == (fs::FS *)&FFat && ffat_mounted) {
+        size_t tot = FFat.totalBytes();
+        size_t used = FFat.usedBytes();
+        return (tot > used) ? ((uint64_t)(tot - used) / 1024ULL) : 0ULL;
+    }
+    return 0ULL;
+}
+
+extern "C" bool mfs_take_screenshot_to(char *out_path, size_t out_path_sz) {
+    fic_device_life_note_phase("SHOT");
+    char local_path[96] = {0};
+    char *path_dst  = (out_path && out_path_sz > 0U) ? out_path : local_path;
+    size_t path_sz  = (out_path && out_path_sz > 0U) ? out_path_sz : sizeof(local_path);
+    path_dst[0] = '\0';
+
     FicScreenshotCfg_t sc_cfg = {};
     sc_cfg.primary_fs    = sd_card_mounted ? (fs::FS *)&SD : (fs::FS *)&FFat;
     sc_cfg.primary_name  = sd_card_mounted ? "SD" : "FFat";
@@ -713,15 +765,43 @@ static void take_screenshot_to_sd(void) {
     sc_cfg.width         = MFS_LCD_H_RES;
     sc_cfg.height        = MFS_LCD_V_RES;
     sc_cfg.timestamp_cb  = mfs_screenshot_timestamp_cb;
-    sc_cfg.free_kb_cb    = nullptr;
+    sc_cfg.free_kb_cb    = mfs_shot_free_kb_cb;
     sc_cfg.log_cb        = mfs_printf;
-    char saved_path[80]  = {0};
-    fic_screenshot_save_bmp(&sc_cfg, saved_path, sizeof(saved_path));
+
+    const uint32_t t0 = millis();
+    bool ok = fic_screenshot_save_bmp(&sc_cfg, path_dst, path_sz);
+    const uint32_t dt = millis() - t0;
+
+    if (ok) {
+        fic_device_life_note_shot();
+        FIC_LOG_EVT(FIC_CAT_DISP, "shot=OK;path=%s;bytes=%lu;ms=%lu",
+                    path_dst,
+                    (unsigned long)((uint32_t)MFS_LCD_H_RES * (uint32_t)MFS_LCD_V_RES * 3U + 54U),
+                    (unsigned long)dt);
+    } else {
+        FIC_LOG_FLT(FIC_LVL_WARN, FIC_CAT_DISP, "shot=FAIL;ms=%lu", (unsigned long)dt);
+    }
+    fic_device_life_note_phase(is_calibrating ? "CAL" : "RUN");
+    return ok;
+}
+
+static void take_screenshot_to_sd(void) {
+    (void)mfs_take_screenshot_to(nullptr, 0U);
+}
+
+extern "C" void mfs_pre_reboot_flush(void) {
+    stop_logging();
+    if (settings_dirty) {
+        settings_dirty = false;
+        save_settings();
+    }
+    (void)fic_device_life_commit_nvs();
+    fic_log_ctrl_flush();
 }
 
 void setup() {
     Serial.begin(921600);
-    Serial.setTxTimeoutMs(0);
+    Serial.setTxTimeoutMs(20); // Bounded USB CDC write timeout prevents 256B truncation while remaining non-blocking on disconnect
     pinMode(0, INPUT_PULLUP); // BOOT button for screenshots
 
     // =========================================================================
@@ -730,7 +810,6 @@ void setup() {
     // the power button for the entire 3000ms Serial wait below!
     // =========================================================================
     s_board_cfg = fic_board_waveshare_s3_349_v3();
-    fic_i2c_set_log_callback(mfs_printf);
     (void)fic_i2c_init_from_board(&s_board_cfg);
 
     if (fic_i2c0_bus != NULL) {
@@ -760,6 +839,12 @@ void setup() {
         delay(500);
     }
 
+    fic_device_life_init(MFS_APP_ID, MFS_FW_SEMVER);
+    fic_device_life_set_defer_nvs(true);
+    mfs_diag_early_init();
+    fic_device_life_emit_boot_records();
+    fic_i2c_set_log_callback(mfs_printf);
+
     pinMode(MFS_PIN_RM3100_TIP_DRDY, INPUT);
     pinMode(MFS_PIN_RM3100_REF_DRDY, INPUT);
     pinMode(MFS_PIN_RM3100_NEAR_DRDY, INPUT);
@@ -768,13 +853,31 @@ void setup() {
     attachInterrupt(digitalPinToInterrupt(MFS_PIN_RM3100_TIP_DRDY), drdy_tip_isr, RISING);
     attachInterrupt(digitalPinToInterrupt(MFS_PIN_RM3100_REF_DRDY), drdy_ref_isr, RISING);
 
-    Serial.printf("\n--- Magnetic Field Scanner %s ---\n", MFS_FIRMWARE_VERSION);
-    Serial.printf("[I2C0 SCAN] TCA9554(0x20):%s | RTC(0x51):%s | IMU(0x6B):%s | TIP(0x23):%s | REF(0x21):%s\n",
-                  fic_i2c_probe_addr(0x20) ? "OK" : "--",
-                  fic_i2c_probe_addr(0x51) ? "OK" : "--",
-                  fic_i2c_probe_addr(0x6B) ? "OK" : "--",
-                  fic_i2c_probe_addr(ADDR_TIP) ? "OK" : "--",
-                  fic_i2c_probe_addr(ADDR_REF) ? "OK" : "--");
+    FIC_LOG_EVT(FIC_CAT_SYS, "boot_fw=%s;board=ws349v3", MFS_FIRMWARE_VERSION);
+    {
+        const bool p_tca  = fic_i2c_probe_addr(0x20);
+        const bool p_rtc  = fic_i2c_probe_addr(0x51);
+        const bool p_imu  = fic_i2c_probe_addr(0x6B);
+        const bool p_es   = fic_i2c_probe_optional_addr(0x18);
+        const bool p_tip  = fic_i2c_probe_addr(ADDR_TIP);
+        const bool p_ref  = fic_i2c_probe_addr(ADDR_REF);
+        const bool p_near = fic_i2c_probe_optional_addr(ADDR_NEAR);
+        const bool p_tp   = fic_i2c_probe_optional_addr_port(1U, I2C_TOUCH_ADDR);
+        uint32_t hw_mask = 0U;
+        if (p_tca)  hw_mask |= (1UL << 0);
+        if (p_rtc)  hw_mask |= (1UL << 1);
+        if (p_imu)  hw_mask |= (1UL << 2);
+        if (p_es)   hw_mask |= (1UL << 3);
+        if (p_tip)  hw_mask |= (1UL << 4);
+        if (p_ref)  hw_mask |= (1UL << 5);
+        if (p_near) hw_mask |= (1UL << 6);
+        if (p_tp)   hw_mask |= (1UL << 7);
+        fic_device_life_note_i2c_mask(hw_mask);
+        FIC_LOG_EVT(FIC_CAT_I2C, "tca=%d;rtc=%d;imu=%d;es=%d;tip=%d;ref=%d;near=%d;tp=%d;mask=0x%02lX",
+                    p_tca ? 1 : 0, p_rtc ? 1 : 0, p_imu ? 1 : 0, p_es ? 1 : 0,
+                    p_tip ? 1 : 0, p_ref ? 1 : 0, p_near ? 1 : 0, p_tp ? 1 : 0,
+                    (unsigned long)hw_mask);
+    }
 
     // Register RM3100s on shared I2C0 hardware bus + runtime bus0 recovery hooks
     (void)fic_i2c_add_i2c0_device(ADDR_TIP, 200000U, &rm3100_tip_handle);
@@ -788,34 +891,41 @@ void setup() {
     fic_qmi8658_set_log_callback(mfs_printf);
     fic_qmi8658_init();
 
-    // Storage initialization (Internal FFat fallback + SPI SD Card primary)
+    // Storage initialization (Internal FFat fallback + SPI SD Card primary at /sdcard)
     if (!FFat.begin(true)) {
-        Serial.println("FFat Mount Failed");
+        FIC_LOG_FLT(FIC_LVL_WARN, FIC_CAT_STOR, "ffat=MOUNT_FAIL");
     } else {
         ffat_mounted = true;
-        Serial.println("FFat Mounted");
+        FIC_LOG_EVT(FIC_CAT_STOR, "ffat=OK");
     }
     SPI.begin(MFS_PIN_SD_SCLK, MFS_PIN_SD_MISO, MFS_PIN_SD_MOSI, MFS_PIN_SD_CS);
-    if (!SD.begin(MFS_PIN_SD_CS, SPI, 4000000)) {
-        Serial.println("SD Card Mount Failed. Please check card or wiring.");
+    if (!SD.begin(MFS_PIN_SD_CS, SPI, 4000000, "/sdcard")) {
+        FIC_LOG_FLT(FIC_LVL_WARN, FIC_CAT_STOR, "sd=MOUNT_FAIL");
     } else {
-        sd_card_mounted = true;
         uint8_t cardType = SD.cardType();
         if (cardType == CARD_NONE) {
-            Serial.println("No SD card attached (Card Type None).");
+            sd_card_mounted = false;
+            FIC_LOG_FLT(FIC_LVL_WARN, FIC_CAT_STOR, "sd=CARD_NONE");
         } else {
-            Serial.print("SD Card Type: ");
-            if (cardType == CARD_MMC) Serial.println("MMC");
-            else if (cardType == CARD_SD) Serial.println("SDSC");
-            else if (cardType == CARD_SDHC) Serial.println("SDHC");
-            else Serial.println("UNKNOWN");
-            uint64_t cardSize = SD.cardSize() / (1024 * 1024);
-            Serial.printf("SD Card Size: %lluMB\n", cardSize);
+            sd_card_mounted = true;
+            const char *typeStr = (cardType == CARD_MMC) ? "MMC" :
+                                  (cardType == CARD_SD)  ? "SDSC" :
+                                  (cardType == CARD_SDHC) ? "SDHC" : "UNKNOWN";
+            uint64_t cardSizeMB = SD.cardSize() / (1024ULL * 1024ULL);
+            uint64_t tot_b = 0ULL;
+            uint64_t free_b = 0ULL;
+            bool sp_ok = mfs_sd_get_space_bytes(&tot_b, &free_b);
+            FIC_LOG_EVT(FIC_CAT_STOR, "sd=OK;type=%s;size_mb=%llu;free_mb=%llu;tot_mb=%llu",
+                        typeStr,
+                        (unsigned long long)cardSizeMB,
+                        (unsigned long long)(sp_ok ? (free_b / (1024ULL * 1024ULL)) : 0ULL),
+                        (unsigned long long)(sp_ok ? (tot_b / (1024ULL * 1024ULL)) : 0ULL));
         }
     }
 
     init_wifi_logger();
-    load_settings();
+    mfs_diag_sync_tz();
+    mfs_diag_note_boot_rtc_sync();
     load_calibration();
     sensorFusion.init(&cal_config, &current_settings);
 
@@ -833,12 +943,13 @@ void setup() {
             FicStorageHandle_t sd_h = {
                 &SD,
                 "MicroSD Card",
-                "/sd",
+                "/sdcard",
                 log_mux,
                 true,
                 true
             };
             fic_fs_register_primary(&sd_h);
+            (void)fic_log_ctrl_activate_sd("/logs");
         }
         FicWebPortalCfg_t wcfg = {};
         wcfg.portal_title        = "MFS Wand Portal";
@@ -849,7 +960,7 @@ void setup() {
         wcfg.http_port           = 80U;
         wcfg.primary_fs          = sd_card_mounted ? (fs::FS *)&SD : nullptr;
         wcfg.primary_label       = "MicroSD Card";
-        wcfg.primary_vfs_path    = "/sd";
+        wcfg.primary_vfs_path    = "/sdcard";
         wcfg.fallback_fs         = &FFat;
         wcfg.fallback_label      = "Internal Flash (FFat)";
         wcfg.fallback_vfs_path   = "/ffat";
@@ -857,9 +968,12 @@ void setup() {
         wcfg.mirror_filename     = "calibration.json";
         wcfg.get_wifi_creds_cb   = mfs_get_wifi_creds_cb;
         wcfg.on_status_cb        = update_wifi_ip_label;
-        wcfg.on_set_time_cb      = fic_rtc_set_time;
-        wcfg.on_file_uploaded_cb = mfs_web_file_uploaded_cb;
-        wcfg.log_cb              = mfs_printf;
+        wcfg.on_set_time_cb          = mfs_on_ntp_set_time_cb;
+        wcfg.on_file_uploaded_cb     = mfs_web_file_uploaded_cb;
+        wcfg.log_cb                  = mfs_printf;
+        wcfg.is_remote_cmd_enabled_cb = settings_is_remote_cmd_enabled;
+        wcfg.get_remote_cmd_token_cb  = settings_get_remote_cmd_token;
+        wcfg.on_remote_cmd_rx_cb      = mfs_note_remote_cmd_rx;
         fic_web_portal_configure(&wcfg);
     }
 
@@ -895,35 +1009,119 @@ void setup() {
     button_Init();
 
     // Power tasks (Core 1 UI & power tier, matching unified FIC priority contract)
-    xTaskCreatePinnedToCore(mfs_button_pwr_task, "mfs_button_pwr_task", 4 * 1024, NULL, FIC_PRIO_UI_FEED, NULL, FIC_CORE_UI);
+    xTaskCreatePinnedToCore(mfs_button_pwr_task, "mfs_button_pwr_task", 4 * 1024, NULL, FIC_PRIO_UI_FEED, &s_pwr_task_h, FIC_CORE_UI);
     xTaskCreatePinnedToCore(power_Test, "power_Test", 4 * 1024, NULL, FIC_PRIO_UI_FEED, NULL, FIC_CORE_UI);
 
-    Serial.println("Configuring Wand Sensors on Hardware I2C Bus...");
+    FIC_LOG_EVT(FIC_CAT_APP0, "rm3100_init=START");
 
     initRM3100(rm3100_tip_handle);
     initRM3100(rm3100_ref_handle);
-    Serial.println("Both sensors ready. Scanning armed.");
+    FIC_LOG_EVT(FIC_CAT_APP0, "rm3100_init=ARMED");
 
     gradientQueue = xQueueCreate(1, sizeof(UIData));
     audioQueue = xQueueCreate(1, sizeof(float));
     if (gradientQueue == NULL || audioQueue == NULL) {
-        Serial.println("Failed to create queues");
+        FIC_LOG_FLT(FIC_LVL_ERR, FIC_CAT_SYS, "err=QUEUE_CREATE_FAIL");
     }
 
-    Serial.printf("[MEM] Post-Setup Heap -> Internal Free: %u B (Largest: %u B, DMA: %u B) | PSRAM Free: %u KB\n",
-                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
-                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
-                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_DMA),
-                  (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024U));
+    mfs_printf("[MEM] Post-Setup Heap -> Internal Free: %u B (Largest: %u B, DMA: %u B) | PSRAM Free: %u KB\n",
+               (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+               (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+               (unsigned)heap_caps_get_free_size(MALLOC_CAP_DMA),
+               (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024U));
 
-    xTaskCreatePinnedToCore(task_sensor_read, "SensorTask", 4096, NULL, FIC_PRIO_UI_FEED, NULL, FIC_CORE_ACQ);
-    xTaskCreatePinnedToCore(task_audio_alert, "AudioTask", 4096, NULL, FIC_PRIO_AUDIO, NULL, FIC_CORE_UI);
-    xTaskCreatePinnedToCore(task_display_update, "DisplayTask", 8192, NULL, FIC_PRIO_UI_FEED, NULL, FIC_CORE_UI);
-    xTaskCreatePinnedToCore(task_battery_monitor, "BatteryTask", 2048, NULL, FIC_PRIO_BACKGROUND, NULL, FIC_CORE_UI);
+    xTaskCreatePinnedToCore(task_sensor_read, "SensorTask", 6144, NULL, FIC_PRIO_UI_FEED, &s_sensor_task_h, FIC_CORE_ACQ);
+    xTaskCreatePinnedToCore(task_audio_alert, "AudioTask", 6144, NULL, FIC_PRIO_AUDIO, &s_audio_task_h, FIC_CORE_UI);
+    xTaskCreatePinnedToCore(task_display_update, "DisplayTask", 8192, NULL, FIC_PRIO_UI_FEED, &s_display_task_h, FIC_CORE_UI);
+    xTaskCreatePinnedToCore(task_battery_monitor, "BatteryTask", 3072, NULL, FIC_PRIO_BACKGROUND, &s_battery_task_h, FIC_CORE_UI);
+
+    {
+        uint64_t tot_b = 0ULL;
+        uint64_t free_b = 0ULL;
+        bool sp_ok = mfs_sd_get_space_bytes(&tot_b, &free_b);
+        mfs_ui_set_sd_space(sd_card_mounted,
+                            sp_ok ? (uint32_t)(free_b / (1024ULL * 1024ULL)) : 0U,
+                            sp_ok ? (uint32_t)(tot_b / (1024ULL * 1024ULL)) : 0U);
+    }
+
+    {
+        MfsTaskHandles_t handles = {};
+        handles.sensor_h  = s_sensor_task_h;
+        handles.audio_h   = s_audio_task_h;
+        handles.display_h = s_display_task_h;
+        handles.battery_h = s_battery_task_h;
+        handles.pwr_h     = s_pwr_task_h;
+        mfs_diag_init_router(&handles);
+    }
+    fic_device_life_note_phase("RUN");
 }
 
 void loop() {
     fic_web_portal_handle();
+    fic_log_ctrl_flush();
+    fic_log_ctrl_tick();
+    mfs_diag_poll_serial();
+    fic_cmd_tick();
+
+    static uint32_t s_last_life_tick_ms = 0U;
+    static FicStatAgg_t s_agg_dram_60s;
+    static FicStatAgg_t s_agg_nt_60s;
+    static uint32_t s_last_agg_ms    = 0U;
+    static uint32_t s_last_sd_ui_ms  = 0U;
+    static uint32_t s_prev_slew      = 0U;
+    static uint32_t s_prev_drdy      = 0U;
+    static bool     s_agg_inited     = false;
+
+    const uint32_t life_now_ms = millis();
+    if ((uint32_t)(life_now_ms - s_last_life_tick_ms) >= 1000U) {
+        s_last_life_tick_ms = life_now_ms;
+        const uint32_t dram_free = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        fic_device_life_tick_runtime(life_now_ms / 1000U, dram_free);
+
+        if (!s_agg_inited) {
+            fic_stat_agg_reset(&s_agg_dram_60s);
+            fic_stat_agg_reset(&s_agg_nt_60s);
+            s_last_agg_ms = life_now_ms;
+            s_agg_inited  = true;
+        }
+        MfsLiveTelemetry_t t = {};
+        mfs_diag_get_telemetry(&t);
+        fic_stat_agg_push(&s_agg_dram_60s, (float)dram_free);
+        fic_stat_agg_push(&s_agg_nt_60s, t.nt);
+
+        if (s_last_sd_ui_ms == 0U || (uint32_t)(life_now_ms - s_last_sd_ui_ms) >= 10000U) {
+            s_last_sd_ui_ms = life_now_ms;
+            uint64_t tot_b = 0ULL;
+            uint64_t free_b = 0ULL;
+            bool sp_ok = mfs_sd_get_space_bytes(&tot_b, &free_b);
+            mfs_ui_set_sd_space(sd_card_mounted,
+                                sp_ok ? (uint32_t)(free_b / (1024ULL * 1024ULL)) : 0U,
+                                sp_ok ? (uint32_t)(tot_b / (1024ULL * 1024ULL)) : 0U);
+        }
+
+        if ((uint32_t)(life_now_ms - s_last_agg_ms) >= 60000U) {
+            s_last_agg_ms = life_now_ms;
+            uint32_t slew_d = t.slew_drops - s_prev_slew;
+            uint32_t drdy_d = t.drdy_timeouts - s_prev_drdy;
+            s_prev_slew = t.slew_drops;
+            s_prev_drdy = t.drdy_timeouts;
+            FIC_LOG_AGG(FIC_CAT_SYS,
+                        "win_s=60;n=%lu;dram=%lu;dram_min=%lu;i2c0_err=%lu;i2c1_err=%lu;cc=%u;nt_mean=%.1f;nt_max=%.1f;slew=%lu;drdy_to=%lu;bat_v=%.2f",
+                        (unsigned long)s_agg_dram_60s.count,
+                        (unsigned long)dram_free,
+                        (unsigned long)(s_agg_dram_60s.count > 0U ? s_agg_dram_60s.min_val : (float)dram_free),
+                        (unsigned long)fic_i2c_get_bus_err_count(0U),
+                        (unsigned long)fic_i2c_get_bus_err_count(1U),
+                        (unsigned)current_cycle_count,
+                        (double)(s_agg_nt_60s.count > 0U ? fic_stat_agg_mean(&s_agg_nt_60s) : 0.0f),
+                        (double)(s_agg_nt_60s.count > 0U ? s_agg_nt_60s.max_val : 0.0f),
+                        (unsigned long)slew_d,
+                        (unsigned long)drdy_d,
+                        (double)t.bat_v);
+            fic_stat_agg_reset(&s_agg_dram_60s);
+            fic_stat_agg_reset(&s_agg_nt_60s);
+        }
+    }
 
     // Debounced 5s settings persistence strictly on Priority-1 background loop() (never on UI tasks)
     if (settings_dirty && ((int32_t)(millis() - last_settings_change_ms) > 5000)) {

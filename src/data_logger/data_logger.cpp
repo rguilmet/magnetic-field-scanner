@@ -4,6 +4,7 @@
 #include <SD.h>
 #include <FFat.h>
 #include <Field_Instrument_Core.h>
+#include <time.h>
 fs::FS& get_active_fs();
 volatile bool is_logging = false; uint32_t log_sample_count = 0; String current_log_filename = ""; File logFile; SemaphoreHandle_t log_mux = NULL;
 extern "C" void get_formatted_timestamp(char* buffer, size_t max_len, bool include_ms) {
@@ -37,7 +38,7 @@ extern "C" void start_logging(void) {
     
     logFile = get_active_fs().open(current_log_filename, "w");
     if (!logFile) {
-        Serial.println("Failed to open log file for writing");
+        FIC_LOG_FLT(FIC_LVL_WARN, FIC_CAT_APP4, "err=LOG_OPEN_FAIL;file=%s", current_log_filename.c_str());
         if (log_mux) xSemaphoreGive(log_mux);
         return;
     }
@@ -45,7 +46,10 @@ extern "C" void start_logging(void) {
     logFile.println("time_ms,timestamp,version,voltage,audio_gain,cc,refX_raw,refY_raw,refZ_raw,tipX_raw,tipY_raw,tipZ_raw,refX_cal,refY_cal,refZ_cal,tipX_cal,tipY_cal,tipZ_cal,calOffsetX,calOffsetY,calOffsetZ,gradX,gradY,gradZ,mag,nT,accX,accY,accZ,gyrX,gyrY,gyrZ,imu_temp,freq,is_muted,QW,QX,QY,QZ,Azimuth,Elevation,Declination");
     log_sample_count = 0;
     is_logging = true;
+    String started_file = current_log_filename;
     if (log_mux) xSemaphoreGive(log_mux);
+    fic_device_life_note_rec();
+    FIC_LOG_EVT(FIC_CAT_APP4, "csv_log=START;file=%s", started_file.c_str());
 }
 
 extern "C" void start_calibration_logging(void) {
@@ -58,7 +62,7 @@ extern "C" void start_calibration_logging(void) {
     
     logFile = get_active_fs().open(current_log_filename, "w");
     if (!logFile) {
-        Serial.println("Failed to open calibration file for writing");
+        FIC_LOG_FLT(FIC_LVL_WARN, FIC_CAT_APP2, "err=CAL_OPEN_FAIL;file=%s", current_log_filename.c_str());
         if (log_mux) xSemaphoreGive(log_mux);
         return;
     }
@@ -66,16 +70,24 @@ extern "C" void start_calibration_logging(void) {
     logFile.println("time_ms,timestamp,version,voltage,audio_gain,cc,refX_raw,refY_raw,refZ_raw,tipX_raw,tipY_raw,tipZ_raw,refX_cal,refY_cal,refZ_cal,tipX_cal,tipY_cal,tipZ_cal,calOffsetX,calOffsetY,calOffsetZ,gradX,gradY,gradZ,mag,nT,accX,accY,accZ,gyrX,gyrY,gyrZ,imu_temp,freq,is_muted,QW,QX,QY,QZ,Azimuth,Elevation,Declination");
     log_sample_count = 0;
     is_logging = true;
+    String started_file = current_log_filename;
     if (log_mux) xSemaphoreGive(log_mux);
+    fic_device_life_note_rec();
+    FIC_LOG_EVT(FIC_CAT_APP4, "csv_log=START;file=%s", started_file.c_str());
 }
 
 extern "C" void stop_logging(void) {
     if (log_mux) xSemaphoreTake(log_mux, portMAX_DELAY);
+    bool was_logging = is_logging;
+    uint32_t pts = log_sample_count;
     is_logging = false;
     if (logFile) {
         logFile.close();
     }
     if (log_mux) xSemaphoreGive(log_mux);
+    if (was_logging) {
+        FIC_LOG_EVT(FIC_CAT_APP4, "csv_log=STOP;pts=%lu", (unsigned long)pts);
+    }
 }
 
 extern "C" void rename_calibration_file_to_stopped(void) {
@@ -96,7 +108,7 @@ extern "C" bool process_calibration_file(void) {
     
     File file = get_active_fs().open(current_log_filename, "r");
     if (!file) {
-        Serial.println("process_calibration_file: Failed to open calibration CSV");
+        FIC_LOG_FLT(FIC_LVL_WARN, FIC_CAT_APP2, "err=CAL_CSV_OPEN_FAIL;file=%s", current_log_filename.c_str());
         return false;
     }
     
@@ -109,7 +121,7 @@ extern "C" bool process_calibration_file(void) {
     int32_t *cal_tip_z = (int32_t *)heap_caps_malloc(CALIBRATION_POINTS * sizeof(int32_t), MALLOC_CAP_SPIRAM);
     
     if (!cal_ref_x || !cal_tip_x) {
-        Serial.println("process_calibration_file: Failed to allocate PSRAM buffers");
+        FIC_LOG_FLT(FIC_LVL_ERR, FIC_CAT_APP2, "err=CAL_PSRAM_ALLOC_FAIL");
         if (cal_ref_x) free(cal_ref_x); if (cal_ref_y) free(cal_ref_y); if (cal_ref_z) free(cal_ref_z);
         if (cal_tip_x) free(cal_tip_x); if (cal_tip_y) free(cal_tip_y); if (cal_tip_z) free(cal_tip_z);
         file.close();
@@ -217,7 +229,7 @@ extern "C" bool process_calibration_file(void) {
                             tip_soft[i][j] = new_tip_soft[i][j];
                         }
                     }
-                    Serial.println("process_calibration_file: Kabsch physical alignment successfully applied.");
+                    FIC_LOG_EVT(FIC_CAT_APP2, "cal_kabsch=OK;pts=%d", count);
                 }
             }
             if (f_tip_x) free(f_tip_x); if (f_tip_y) free(f_tip_y); if (f_tip_z) free(f_tip_z);
@@ -235,11 +247,13 @@ extern "C" bool process_calibration_file(void) {
                 }
             }
             success = true;
+            fic_device_life_note_calibration((uint32_t)time(NULL), "RM3100_3K");
+            FIC_LOG_EVT(FIC_CAT_APP2, "cal_solve=OK;pts=%d", count);
         } else {
-            Serial.println("process_calibration_file: Math solver failed to converge.");
+            FIC_LOG_FLT(FIC_LVL_WARN, FIC_CAT_APP2, "err=CAL_SOLVER_FAIL;pts=%d", count);
         }
     } else {
-        Serial.println("process_calibration_file: Not enough valid data points found.");
+        FIC_LOG_FLT(FIC_LVL_WARN, FIC_CAT_APP2, "err=CAL_INSUFFICIENT_PTS;pts=%d", count);
     }
     
     // Free buffers
@@ -279,12 +293,6 @@ extern "C" void log_data(uint32_t timestamp, float voltage, float audio_gain, in
 
     if (current_settings.enable_serial_logging) {
         Serial.println(buffer);
-    } else {
-        if (log_sample_count < 10) {
-            Serial.println(buffer);
-        } else if (log_sample_count == 10) {
-            Serial.println("--- Serial logging disabled by settings ---");
-        }
     }
 
     if (log_mux) {
@@ -299,5 +307,14 @@ extern "C" void log_data(uint32_t timestamp, float voltage, float audio_gain, in
     log_sample_count++;
 
 }
+
+extern "C" bool mfs_is_csv_logging(void) {
+    return is_logging;
+}
+
+extern "C" uint32_t mfs_get_csv_sample_count(void) {
+    return log_sample_count;
+}
+
 
 

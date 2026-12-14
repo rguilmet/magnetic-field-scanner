@@ -14,5 +14,7 @@
 	"wifi_password": "Your-Password-Here",
 	"enable_serial_logging": false,
 	"timezonelabel": "EDT",
-	"mag_declination_deg": 0
+	"mag_declination_deg": 0,
+	"remote_cmd_enabled": false,
+	"remote_cmd_token": ""
 }

@@ -1,8 +1,8 @@
 ﻿# Magnetic Field Scanner - Project Overview
 
-**Document Version:** `v1.5.0`
-**Last Updated:** November 24, 2026
-**Firmware Target:** `v6.0.1` (`Field_Instrument_Core v1.1.1`; standalone snapshot tagged `v5.1.15`)
+**Document Version:** `v1.6.0`
+**Last Updated:** December 13, 2026
+**Firmware Target:** `v6.1.0` (`Field_Instrument_Core v1.3.2`; standalone snapshot tagged `v5.1.15`)
 **Python Ecosystem Target:** `v1.1.1`
 
 This document serves as the master source of truth for the Magnetic Field Scanner project. It details the mechanical assembly, electrical wiring, pinouts, firmware architecture, critical pitfalls to avoid in future development, and the roadmap for upcoming features.
@@ -172,7 +172,7 @@ The wand utilizes two completely separate hardware I2C buses to isolate the sens
 ---
 
 ## 5. Current State of the Project
-* **Core Functionality:** The Gradiometer math (`Tip - Ref`) is operational and shares its low-level hardware substrate with `RTK_Rover` through [`Field_Instrument_Core`](https://github.com/rguilmet/field-instrument-core) (`v1.1.1`).
+* **Core Functionality:** The Gradiometer math (`Tip - Ref`) is operational and shares its low-level hardware substrate and `FICLOG L1` observability stack with `RTK_Rover` and `Differential_Pressure_Meter` through [`Field_Instrument_Core`](https://github.com/rguilmet/field-instrument-core) (`v1.3.2`).
 * **On-Device Calibration:** `data_logger.cpp` delegates 9-parameter ellipsoid fitting (`get_calibration_matrices()`), `kabsch_align_3x3_f32()`, and `mat_mult_3x3_float()` to `fic_matrix_math.h`, then persists `calibration.json` atomically via `fic_json_write_atomic()`.
 * **Data Logging:** SPI SD card logging (with `FFat` fallback) is stable. Python companion scripts (`calibrate_wand.py` and `analyze_log.py`) process `_log.csv` and `_calibration.csv` datasets cleanly.
 * **Audio & UI Separation:** `AudioTask` runs at `FIC_PRIO_AUDIO` (`4`) on `FIC_CORE_UI` (`1`) strictly above `LVGL` (`FIC_PRIO_LVGL = 3`, PSRAM-isolated `172x640` UI with `16`-strip `<= 16 KB` DMA flushes) while `SensorTask` runs on `FIC_CORE_ACQ` (`0`). (`lv_conf.h` remains in the sketch root.)
@@ -234,17 +234,18 @@ MEMS Gyroscopes (like the BMI270) suffer from thermal drift and high "g-sensitiv
 ## 9. Firmware Architecture & Single Responsibility Principle
 Following the Phase 3 structural refactor, the firmware heavily adheres to the **Single Responsibility Principle (SRP)**. Monolithic files have been rigorously decomposed to prevent cross-domain contamination, particularly between Core 0 (Sensor/SD) and Core 1 (UI/Web).
 
-### `Field_Instrument_Core` (`v1.1.1`) + Local `src/` Breakdown:
-* **Shared Core (`Documents/Arduino/libraries/Field_Instrument_Core`):** Provides `fic_board_types.h` / `waveshare_s3_349_v3.h`, `fic_i2c_bsp` (dual-bus locking + recovery), `esp_io_expander_tca9554`, `fic_qmi8658`, `fic_pcf85063`, `fic_lvgl_port`, lock-free `fic_screenshot`, `esp_codec_dev`/`codec_board`, `fic_matrix_math`, `fic_ahrs_9dof`, `fic_settings_json`, and `fic_web_portal`.
+### `Field_Instrument_Core` (`v1.3.2`) + Local `src/` Breakdown:
+* **Shared Core (`Documents/Arduino/libraries/Field_Instrument_Core`):** Provides `fic_board_types.h` / `waveshare_s3_349_v3.h`, `fic_i2c_bsp` (dual-bus locking + recovery), `esp_io_expander_tca9554`, `fic_qmi8658`, `fic_pcf85063`, `fic_lvgl_port`, lock-free `fic_screenshot`, `esp_codec_dev`/`codec_board`, `fic_matrix_math`, `fic_ahrs_9dof`, `fic_settings_json`, `fic_fs_manager`, `fic_web_portal` (with `/api/health` & `/api/cmd`), and `diag/` (`fic_log_ctrl`, `fic_device_life`, `fic_cmd_router`, `fic_ui_sim`, `fic_stat_agg`).
+* **`src/diag/` (`mfs_diag.h`, `mfs_diag.cpp`):** Integrates `FICLOG L1` zero-stack logging, `fic_device_life` forensics, `fic_fs_get_space_bytes("/sdcard", ...)` VFS capacity queries, `fic_cmd_router` extension commands (`STATUS`, `MAG`, `CC`, `SCAN`, `TARE`, `AUDIO`, `LOG`, `CSVSTREAM`, `WIFI`, `TILE`), and `12` `fic_ui_sim` virtual UI actions.
 * **`src/sensor_fusion/`:** Encapsulates per-instance `Ahrs9DofState_t` (`ahrs_9dof_madgwick_9dof()`), auto-tare EMA filtering, gyro FOC, and gradient projections (`SensorFusion`).
-* **`src/data_logger/`:** Manages SPI SD / `FFat` CSV logging, local timestamps (`fic_rtc_get_local_datetime()`), and on-wand calibration processing (`get_calibration_matrices()`, `kabsch_align_3x3_f32()`).
-* **`src/settings_manager/`:** Atomic `.tmp`/`.bak` persistence and recovery (`fic_json_write_atomic()`, `fic_json_load_with_recovery()`) for `settings.json` and `calibration.json` mirrored between SD and `FFat`.
-* **`src/lvgl_port/` (`mfs_ui_create.c`, `mfs_ui_update.c`, `lvgl_port.h`):** MFS HUD/Settings/Calibration UI (`172x640` LVGL `9.6.0`), using `fic_lvgl_port` display init and a `portMUX_TYPE` spinlock status buffer in `update_wifi_ip_label()` to avoid `lvgl_mux` deadlocks.
+* **`src/data_logger/`:** Manages SPI SD (`"/sdcard"`) / `FFat` CSV logging, local timestamps (`fic_rtc_get_local_datetime()`), and on-wand calibration processing (`get_calibration_matrices()`, `kabsch_align_3x3_f32()`).
+* **`src/settings_manager/`:** Atomic `.tmp`/`.bak` persistence and recovery (`fic_json_write_atomic()`, `fic_json_load_with_recovery()`) for `settings.json` (including opt-in `remote_cmd_enabled` / `remote_cmd_token`) and `calibration.json` mirrored between SD and `FFat`.
+* **`src/lvgl_port/` (`mfs_ui_create.c`, `mfs_ui_update.c`, `lvgl_port.h`):** MFS HUD/Settings/Calibration UI (`172x640` LVGL `9.6.0`), Tile 1 `SD: Free/Total` indicator, top-layer magenta `REM` armed border/pill, Priority-2 pending-action dispatch (`50 ms` `DisplayTask` loop), and a `portMUX_TYPE` spinlock status buffer in `update_wifi_ip_label()` to avoid `lvgl_mux` deadlocks.
 * **`src/button_bsp/`:** Hardware power/BOOT button debounce and event groups.
 
 **Unified FreeRTOS Core Separation & Thread Safety (`FIC_CORE_*` / `FIC_PRIO_*`):**
-* **Core `0` (`FIC_CORE_ACQ`):** `SensorTask` (`FIC_PRIO_UI_FEED = 2`, RM3100 DRDY + QMI8658 + `SensorFusion`) and Wi-Fi/TCP-IP stack.
-* **Core `1` (`FIC_CORE_UI`):** `AudioTask` (`FIC_PRIO_AUDIO = 4`, real-time ES8311 I2S TDM), `LVGL` (`FIC_PRIO_LVGL = 3`, `16`-strip DMA flush + `I2C1` touch), `DisplayTask` & power tasks (`FIC_PRIO_UI_FEED = 2`), and Priority-1 `loop()` + `BatteryTask` (`FIC_PRIO_BACKGROUND = 1`, handling HTTP requests, `5 s` debounced `save_settings()`, and lock-free `fic_screenshot_save_bmp()`).
+* **Core `0` (`FIC_CORE_ACQ`):** `SensorTask` (`FIC_PRIO_UI_FEED = 2`, `6144 B` stack, RM3100 DRDY + QMI8658 + `SensorFusion`) and Wi-Fi/TCP-IP stack.
+* **Core `1` (`FIC_CORE_UI`):** `AudioTask` (`FIC_PRIO_AUDIO = 4`, `6144 B` stack, real-time ES8311 I2S TDM), `LVGL` (`FIC_PRIO_LVGL = 3`, `16`-strip DMA flush + `I2C1` touch), `DisplayTask` (`50 ms` queue timeout + `mfs_ui_service_tick()`) & power tasks (`FIC_PRIO_UI_FEED = 2`), and Priority-1 `10 KB` `loop()` + `BatteryTask` (`3072 B`, `FIC_PRIO_BACKGROUND = 1`, handling HTTP requests, `fic_log_ctrl` SD flush, `fic_cmd_router` serial CLI, `60 s` `FIC_LOG_AGG`, `5 s` debounced `save_settings()`, and lock-free `fic_screenshot_save_bmp()`).
 * **Mutexes:** `mfs_lvgl_lock()` (`fic_lvgl_lock()`) wraps `LVGL` widget access from `DisplayTask`; `fic_i2c_lock()`/`fic_i2c_unlock()` protect `I2C0`; `log_mux` serializes SD/`FFat` file I/O.
 
 ## 10. Critical Hardware Quirks & Engineering Notes

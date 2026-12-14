@@ -6,6 +6,7 @@ extern "C" {
 #endif
 
 #include <stdbool.h>
+#include <stdint.h>
 #include <lvgl.h>
 
 typedef struct {
@@ -38,6 +39,27 @@ void update_wifi_ip_label(const char * ip_str);
 void show_calibration_result_msg(bool success);
 bool mfs_lvgl_lock(int timeout_ms);
 void mfs_lvgl_unlock(void);
+
+typedef enum {
+    MFS_UI_ACT_NONE = 0,
+    MFS_UI_ACT_SCAN,
+    MFS_UI_ACT_MUTE,
+    MFS_UI_ACT_WAVE,
+    MFS_UI_ACT_TARE,
+    MFS_UI_ACT_CC,
+    MFS_UI_ACT_LOG,
+    MFS_UI_ACT_CAL,
+    MFS_UI_ACT_VOL,
+    MFS_UI_ACT_GAIN,
+    MFS_UI_ACT_BRIGHT
+} MfsUiAction_t;
+
+uint8_t mfs_get_active_tile_index(void);
+bool    mfs_select_tile_index(uint8_t idx);
+bool    mfs_queue_ui_action(MfsUiAction_t act, int32_t arg);
+int     mfs_get_tare_mode(void);
+void    mfs_ui_service_tick(void);
+void    mfs_ui_set_sd_space(bool mounted, uint32_t free_mb, uint32_t total_mb);
 
 #ifdef __cplusplus
 }

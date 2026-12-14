@@ -3,14 +3,20 @@
 #include <math.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "esp_timer.h"
 #include <Field_Instrument_Core.h>
 #include "../settings_manager/settings_manager.h"
 #include "../data_logger/data_logger.h"
+#include "../diag/mfs_diag.h"
 #include "mfs_ui_internal.h"
 
 static portMUX_TYPE s_wifi_status_mux = portMUX_INITIALIZER_UNLOCKED;
 static char         s_pending_wifi_status[64] = "";
 static bool         s_wifi_status_dirty = false;
+static bool         s_sd_mounted = false;
+static uint32_t     s_sd_free_mb = 0U;
+static uint32_t     s_sd_tot_mb  = 0U;
+static bool         s_sd_dirty   = false;
 
 bool mfs_lvgl_lock(int timeout_ms) {
     return fic_lvgl_lock(timeout_ms);
@@ -62,6 +68,50 @@ void mfs_flush_pending_wifi_status(void) {
     }
 }
 
+void mfs_ui_set_sd_space(bool mounted, uint32_t free_mb, uint32_t total_mb) {
+    taskENTER_CRITICAL(&s_wifi_status_mux);
+    s_sd_mounted = mounted;
+    s_sd_free_mb = free_mb;
+    s_sd_tot_mb  = total_mb;
+    s_sd_dirty   = true;
+    taskEXIT_CRITICAL(&s_wifi_status_mux);
+}
+
+void mfs_flush_pending_sd_label(void) {
+    bool mounted = false;
+    uint32_t free_mb = 0U;
+    uint32_t tot_mb = 0U;
+    bool has_update = false;
+
+    taskENTER_CRITICAL(&s_wifi_status_mux);
+    if (s_sd_dirty) {
+        mounted    = s_sd_mounted;
+        free_mb    = s_sd_free_mb;
+        tot_mb     = s_sd_tot_mb;
+        s_sd_dirty = false;
+        has_update = true;
+    }
+    taskEXIT_CRITICAL(&s_wifi_status_mux);
+
+    if (!has_update || mfs_sd_label == NULL) {
+        return;
+    }
+
+    char sd_buf[36];
+    if (!mounted) {
+        snprintf(sd_buf, sizeof(sd_buf), "SD: NONE (FFat)");
+    } else if (tot_mb >= 1024U) {
+        snprintf(sd_buf, sizeof(sd_buf), "SD: %.1f/%.1fGB",
+                 (double)free_mb / 1024.0, (double)tot_mb / 1024.0);
+    } else if (tot_mb > 0U) {
+        snprintf(sd_buf, sizeof(sd_buf), "SD: %lu/%luMB",
+                 (unsigned long)free_mb, (unsigned long)tot_mb);
+    } else {
+        snprintf(sd_buf, sizeof(sd_buf), "SD: MOUNTED");
+    }
+    lv_label_set_text(mfs_sd_label, sd_buf);
+}
+
 static void format_with_commas(int32_t num, char * out_buf) {
     char temp[32];
     snprintf(temp, sizeof(temp), "%ld", (long)num);
@@ -85,12 +135,55 @@ static void format_with_commas(int32_t num, char * out_buf) {
     out_buf[out_idx] = '\0';
 }
 
+void mfs_update_rem_indicator(void) {
+    bool armed = fic_web_portal_is_remote_cmd_armed();
+    static int8_t s_last_armed = -1;
+    static int8_t s_last_flash = -1;
+
+    if ((int8_t)(armed ? 1 : 0) != s_last_armed) {
+        s_last_armed = armed ? 1 : 0;
+        if (mfs_rem_border_frame) lv_obj_set_hidden(mfs_rem_border_frame, !armed);
+        if (mfs_rem_pill) lv_obj_set_hidden(mfs_rem_pill, !armed);
+        s_last_flash = -1;
+    }
+
+    if (armed && mfs_rem_pill && mfs_rem_pill_label) {
+        uint32_t rx_ms = mfs_get_last_remote_cmd_rx_ms();
+        uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000ULL);
+        bool flash = (rx_ms != 0U && (uint32_t)(now_ms - rx_ms) < 400U);
+        if ((int8_t)(flash ? 1 : 0) != s_last_flash) {
+            s_last_flash = flash ? 1 : 0;
+            if (flash) {
+                lv_obj_set_style_bg_color(mfs_rem_pill, lv_color_hex(0xFFFFFF), 0);
+                lv_obj_set_style_text_color(mfs_rem_pill_label, lv_color_hex(0x8000A0), 0);
+            } else {
+                lv_obj_set_style_bg_color(mfs_rem_pill, lv_color_hex(0xE040FB), 0);
+                lv_obj_set_style_text_color(mfs_rem_pill_label, lv_color_hex(0xFFFFFF), 0);
+            }
+        }
+    }
+}
+
+void mfs_ui_service_tick(void) {
+    if (!mfs_lvgl_lock(50)) {
+        return;
+    }
+    mfs_drain_pending_ui_actions();
+    mfs_flush_pending_wifi_status();
+    mfs_flush_pending_sd_label();
+    mfs_update_rem_indicator();
+    mfs_lvgl_unlock();
+}
+
 void update_detector_ui(const UIData *data) {
     if (!mfs_lvgl_lock(-1)) {
         return;
     }
 
+    mfs_drain_pending_ui_actions();
     mfs_flush_pending_wifi_status();
+    mfs_flush_pending_sd_label();
+    mfs_update_rem_indicator();
 
     // Update Time Labels
     if (ui_date_label && ui_time_label) {
