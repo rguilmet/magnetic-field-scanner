@@ -23,7 +23,7 @@ Instrument-specific analysis, calibration, visualization, and security-gate util
 
 Cross-project utilities live in [`../libraries/Field_Instrument_Core/extras/tools/README.md`](../../libraries/Field_Instrument_Core/extras/tools/README.md), including:
 
-- `md_to_pdf.py` — Markdown-to-PDF manual compiler (`--out-dir`, `--repo-url`).
-- `scale_images.py` — Asset image resizer (`--dir`, `--max-size`, `--threshold-mb`, `--no-backup`).
-- `fic_debug_cli.py` — USB-Serial and HTTP/Portal diagnostic runner (`HEALTH`, `STACK`, `LOGDUMP`, `UI`, `SHOT`).
-- `ci_compile_all.ps1` (`extras/`) — Multi-target secret scan, unit test, and `arduino-cli` build gate.
+- `md_to_pdf.py` -- Markdown-to-PDF manual compiler (`--out-dir`, `--repo-url`).
+- `scale_images.py` -- Asset image resizer (`--dir`, `--max-size`, `--threshold-mb`, `--no-backup`).
+- `fic_debug_cli.py` -- USB-Serial and HTTP/Portal diagnostic runner (`HEALTH`, `STACK`, `LOGDUMP`, `UI`, `SHOT`).
+- `ci_compile_all.ps1` (`extras/`) -- Multi-target secret scan, unit test, and `arduino-cli` build gate.

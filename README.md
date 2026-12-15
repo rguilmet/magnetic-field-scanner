@@ -35,7 +35,7 @@ Powered by an ESP32-S3 and utilizing dual PNI RM3100 magneto-inductive sensors, 
 * **Base Platform:** Waveshare ESP32-S3-Touch-LCD-3.49 v3 (PCBA v1.1 silkscreen). This highly integrated device provides the MCU, display, audio, and power management core.
 * **MCU:** ESP32-S3 (16MB Flash, OPI PSRAM) embedded on the Waveshare board.
 * **Magnetometers:** 2x RM3100 (TIP (at 0") and REF (at 24") sensors), with hardware reserved for a 3rd (NEAR at 8").
-* **IMU:** QMI8658 (6-axis Accelerometer & Gyroscope) offset mechanically by 60° relative to the wand axis.
+* **IMU:** QMI8658 (6-axis Accelerometer & Gyroscope) offset mechanically by 60 deg relative to the wand axis.
 * **Display:** 172x640 QSPI LCD with capacitive touch.
 * **Audio Codec:** ES8311 / ES7210 via I2S for audio feedback.
 * **Storage:** External SPI SD Card + Internal FFat (Flash).
@@ -103,14 +103,14 @@ The split LVGL `9.6.0` HUD (`mfs_ui_create.c` / `mfs_ui_update.c`) features a Lo
 
 ## Real-World Capabilities & Detection Depth
 
-The Magnetic Field Scanner is designed as a spatial gradiometer. Because it relies on an empirical RMS noise floor of **±0.33 µT** (at 400 CC), it is highly sensitive to buried ferromagnetic objects.
+The Magnetic Field Scanner is designed as a spatial gradiometer. Because it relies on an empirical RMS noise floor of **+/-0.33 uT** (at 400 CC), it is highly sensitive to buried ferromagnetic objects.
 
 ### Use Case: Locating Property Pins (5/8" Rebar)
 A standard 5/8" steel property pin driven vertically into the earth acts as a magnetic monopole, concentrating the Earth's magnetic flux at its tip. 
 
 **Estimated Detection Depth:**
-- A vertical 5/8" property pin generates a surface anomaly of roughly `500 µT` at 1 inch.
-- Because the wand is a gradiometer with a long handle, the near-field gradient of a monopole decays according to the inverse-cube law (`1/r³`).
+- A vertical 5/8" property pin generates a surface anomaly of roughly `500 uT` at 1 inch.
+- Because the wand is a gradiometer with a long handle, the near-field gradient of a monopole decays according to the inverse-cube law (`1/r^3`).
 - To be reliably detected above the wand's noise floor, the signal needs a minimum Signal-to-Noise Ratio (SNR).
 - In a magnetically quiet environment (RAW mode), you can expect to reliably detect a standard vertical property pin buried under **1.5 to 2 feet (18 to 24 inches)** of dirt or concrete.
 
@@ -165,6 +165,10 @@ The static control pins for the LCD and IMU were aggressively offloaded to the T
 ### Compilation Note
 All code files adhere to strict Semantic Versioning (`vX.Y.Z`) rules enforced at every iteration. Ensure you are building the latest `user_config.h` baseline alongside `Field_Instrument_Core >= v1.4.0`.
 
-## Open Source & Contributing
-This project is open-sourced under the **GPLv3 License**. See [LICENSE](LICENSE) for details.
+## Open Source, Licensing & Attribution
+
+* **Firmware & Host Tooling (`src/`, `scripts/`):** Open-sourced under the [GNU General Public License v3.0 (GPLv3)](LICENSE).
+* **Authored Documentation & Hardware Characterization (`docs/`, `characterization/`):** Licensed under [Creative Commons Attribution 4.0 International (CC-BY-4.0)](https://creativecommons.org/licenses/by/4.0/).
+* **Author Attribution:** Roland Guilmet (`rguilmet`) -- see [`CITATION.cff`](CITATION.cff).
+
 We welcome community contributions! Please review our [Contribution Guidelines](CONTRIBUTING.md) before submitting pull requests.

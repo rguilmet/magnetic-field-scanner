@@ -205,7 +205,7 @@ This completes the three-instrument rollout (`DPM` -> `RTK_Rover` -> `MFS`) onto
   * `health`: `[PASS] Health thresholds clean.` (`fw=6.1.0`, `fic=1.3.2`, `dev=2884859091D0`, `dram_free=130,424 B`, `dram_largest=79,860 B`, `i2c0_err=0`, `i2c1_err=0`, `sd_free_mb=30413`, `sd_tot_mb=30417`, `wifi=1`, `rem=0`).
   * `STACK` (after bumping `SensorTask` from `4,096` to `6,144 B`, `AudioTask` to `6,144 B`, and `BatteryTask` to `3,072 B`): `loop=5468 lvgl=3072 sensor=2616 display=6012 audio=3100 batt=2116 pwr=3384` (all tasks `>= 2,116 B` free stack).
   * `VER`, `LIFE` (`i2c_mask=0xBF`), `STATUS`, `MAG`, `LS` (`/logs/session_20261214_031409.log`, `/logs/lifecycle.log`), `UI LIST` (`12` actions), `UI TILE 1/2/0`, `SCAN OFF` + `UI TILE 1/0` + `SCAN ON`, `UI ACT MUTE/WAVE`, `UI TAP 86 320`, `SHOT` (`330,294 B`, `3,540 ms`), and `60 s` `FIC_LOG_AGG` (`L1|41|...|AGG|INFO|SYS|win_s=60;n=55;dram=129940;dram_min=121160;i2c0_err=0;i2c1_err=0;cc=800;nt_mean=42072.5;nt_max=42888.6;slew=0;drdy_to=0;bat_v=3.59`) all passed.
-  * `WIFI` confirmed STA active (`wifi=ON ap=0 ip=192.168.1.228 rem=0`); direct LAN IP HTTP Gate `M3` (`http://192.168.1.228/api/health` and `/api/cmd`) was blocked by the host environment proxy (`HTTP 400: Direct IP access is not allowed`).
+  * `WIFI` confirmed STA active (`wifi=ON ap=0 ip=<lan-ip> rem=0`); direct LAN IP HTTP Gate `M3` (`http://<lan-ip>/api/health` and `/api/cmd`) was blocked by the host environment proxy (`HTTP 400: Direct IP access is not allowed`).
 
 ---
 

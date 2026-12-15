@@ -44,13 +44,13 @@ In legacy versions, mapping the calculated gradient (`nT`) to audio frequency (`
 
 ### Saturation Failure Modes
 Through rigorous physical characterization (bringing an 800-pound pull magnet directly to the tip), we proved that the PNI RM3100 exhibits two entirely distinct failure states:
-1. **Digital Integer Overflow:** Occurs in high-gain states (like `CC=3200`). The raw count output simply exceeds the bounds of the internal silicon registers (maxing out around ~88 µT). The sensor still attempts to fire interrupts, but the data is clipped.
-2. **Physical Core Collapse:** Occurs across all Cycle Counts when subjected to extreme fields (e.g., >533 µT). The physical inductors in the RM3100 core saturate, causing the internal resonant circuit to fail. When this happens, the sensor permanently locks up and ceases firing `DRDY` interrupts until the magnetic field is removed.
+1. **Digital Integer Overflow:** Occurs in high-gain states (like `CC=3200`). The raw count output simply exceeds the bounds of the internal silicon registers (maxing out around ~88 uT). The sensor still attempts to fire interrupts, but the data is clipped.
+2. **Physical Core Collapse:** Occurs across all Cycle Counts when subjected to extreme fields (e.g., >533 uT). The physical inductors in the RM3100 core saturate, causing the internal resonant circuit to fail. When this happens, the sensor permanently locks up and ceases firing `DRDY` interrupts until the magnetic field is removed.
 
-Understanding this 533 µT physical ceiling is critical; it defines the absolute upper bound of the instrument's dynamic range regardless of how low we set the Cycle Counts.
+Understanding this 533 uT physical ceiling is critical; it defines the absolute upper bound of the instrument's dynamic range regardless of how low we set the Cycle Counts.
 
 ### The Destructive Null Dip (Return Path)
-When sweeping a large linear dipole (like a 3-foot rebar rod), the reference sensor (located 24 inches back) passes through the negative return path of the magnetic flux lines. This creates a ~3 µT inverted "dip" in the reference sensor data exactly as the tip sensor hits peak saturation. The software gradient math must remain aware that the reference sensor is rarely in a pure "background" state during near-field interaction.
+When sweeping a large linear dipole (like a 3-foot rebar rod), the reference sensor (located 24 inches back) passes through the negative return path of the magnetic flux lines. This creates a ~3 uT inverted "dip" in the reference sensor data exactly as the tip sensor hits peak saturation. The software gradient math must remain aware that the reference sensor is rarely in a pure "background" state during near-field interaction.
 
 ---
 

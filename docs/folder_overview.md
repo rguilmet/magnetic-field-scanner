@@ -7,7 +7,7 @@
 
 ## 1. Is it Worthy of Sharing?
 **Absolutely, 100% Yes.** 
-The ability to perform a 9x9 Jacobi eigenvalue solver and a 3D Kabsch rotational alignment natively on an ESP32 microcontroller—entirely bypassing the need for a PC—is a massive technical achievement. Combined with the elegant Slew-Rate filtering and real-time Audio UI, this is exactly the kind of deep engineering that the Hackaday and GitHub communities celebrate.
+The ability to perform a 9x9 Jacobi eigenvalue solver and a 3D Kabsch rotational alignment natively on an ESP32 microcontroller--entirely bypassing the need for a PC--is a massive technical achievement. Combined with the elegant Slew-Rate filtering and real-time Audio UI, this is exactly the kind of deep engineering that the Hackaday and GitHub communities celebrate.
 
 ## 2. Directory Structure Review (Current State)
 

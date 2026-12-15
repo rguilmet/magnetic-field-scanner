@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+title: "Magnetic_Field_Scanner: ESP32-S3 Dual-RM3100 Spatial Magnetic Gradiometer"
+message: "If you use this firmware, calibration scripts, or characterization documentation, please cite it using the metadata below. Firmware and scripts are GPL-3.0 licensed; authored documentation is CC-BY-4.0 licensed."
+type: software
+authors:
+  - family-names: "Guilmet"
+    given-names: "Roland"
+    alias: "rguilmet"
+repository-code: "https://github.com/rguilmet/magnetic-field-scanner"
+url: "https://github.com/rguilmet/magnetic-field-scanner"
+license: "GPL-3.0"
+version: "6.2.1"
+date-released: "2026-12-15"
+keywords:
+  - "magnetometer"
+  - "gradiometer"
+  - "rm3100"
+  - "esp32-s3"
+  - "open-hardware"

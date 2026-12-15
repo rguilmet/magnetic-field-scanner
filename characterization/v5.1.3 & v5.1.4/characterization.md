@@ -16,13 +16,13 @@
 | 3200 | 9.2 | 108.2 |
 
 ## Section 2: Magnetic Noise Floor & Sensitivity
-| Cycle Count (CC) | RMS Noise Floor (µT) | Peak-to-Peak Jitter (µT) |
+| Cycle Count (CC) | RMS Noise Floor (uT) | Peak-to-Peak Jitter (uT) |
 |---|---|---|
-| 200 | ± 0.1943 | 1.1 |
-| 400 | ± 0.1875 | 0.8744 |
-| 800 | ± 0.1303 | 0.7005 |
-| 1600 | ± 0.0694 | 0.3984 |
-| 3200 | ± 0.0302 | 0.1831 |
+| 200 | +/- 0.1943 | 1.1 |
+| 400 | +/- 0.1875 | 0.8744 |
+| 800 | +/- 0.1303 | 0.7005 |
+| 1600 | +/- 0.0694 | 0.3984 |
+| 3200 | +/- 0.0302 | 0.1831 |
 
 > The RMS noise floor dictates the absolute smallest localized anomaly the wand can reliably detect above the background Earth field.
 
@@ -38,19 +38,19 @@ By plotting the empirical data, we identified the definitive "Sweet Spots" for r
 </p>
 
 ## Section 3: Gradiometer Isolation & Measurement Precision
-| Cycle Count (CC) | Max Target Signal (µT) | Precision Peak Variance (µT) | Earth Baseline Drift (µT) |
+| Cycle Count (CC) | Max Target Signal (uT) | Precision Peak Variance (uT) | Earth Baseline Drift (uT) |
 |---|---|---|---|
-| 200 | 86.1 | ± 8.7962 | ± 0.1234 |
-| 400 | 71.38 | ± 1.3955 | ± 0.113 |
-| 800 | 84.17 | ± 4.2943 | ± 0.0884 |
-| 1600 | 85.73 | ± 4.9944 | ± 0.2221 |
-| 3200 | 85.77 | ± 0.4399 | ± 0.0733 |
+| 200 | 86.1 | +/- 8.7962 | +/- 0.1234 |
+| 400 | 71.38 | +/- 1.3955 | +/- 0.113 |
+| 800 | 84.17 | +/- 4.2943 | +/- 0.0884 |
+| 1600 | 85.73 | +/- 4.9944 | +/- 0.2221 |
+| 3200 | 85.77 | +/- 0.4399 | +/- 0.0733 |
 
 > **Precision:** Proves instrument stability across 10 identical physical strikes. 
 > **Isolation:** Proves the spatial gradiometer completely rejects the massive local anomaly, preventing the Reference Sensor (Earth field) from distorting.
 
 ## Section 4: Dynamic Range & Saturation
-| Cycle Count (CC) | Digital Clipping Limit (µT) | Physical Core Blind State (µT) |
+| Cycle Count (CC) | Digital Clipping Limit (uT) | Physical Core Blind State (uT) |
 |---|---|---|
 | 200 | 533.3 | 60.0 |
 | 400 | 532.03 | 60.0 |
@@ -62,7 +62,7 @@ By plotting the empirical data, we identified the definitive "Sweet Spots" for r
 > **Physical Core Blind State:** The steady-state math output (~Earth's background) when a massive external field physically collapses the inductor core, blinding the sensor.
 
 ## Section 5: Open Air Rebar (Detection Depth & Falloff Physics)
-| Cycle Count (CC) | Max Dipole Spike (µT) | Destructive Null Dip (µT) |
+| Cycle Count (CC) | Max Dipole Spike (uT) | Destructive Null Dip (uT) |
 |---|---|---|
 | 200 | 253.4 | 0.61 |
 | 400 | 296.89 | 0.74 |
@@ -77,7 +77,7 @@ The primary use case for this scanner is locating 1/2" or 5/8" steel property pi
 
 A secondary use case is locating horizontally buried iron pipes. Because the poles of the pipe's cross-section are very close together, it acts as a **Magnetic Dipole**, whose field falls off much faster via the **Inverse-Cube Law** ($1/r^3$). 
 
-By extracting the maximum absolute spike recorded during the `CC=1600` Open Air Rebar test (**457.2 µT** at a distance of ~2 inches), and projecting that outward against our `CC=1600` established baseline noise floor of **±69 nT**, we can definitively calculate the maximum physical depth at which these targets can be mathematically distinguished from Earth's background noise (using a conservative 250 nT detection threshold).
+By extracting the maximum absolute spike recorded during the `CC=1600` Open Air Rebar test (**457.2 uT** at a distance of ~2 inches), and projecting that outward against our `CC=1600` established baseline noise floor of **+/-69 nT**, we can definitively calculate the maximum physical depth at which these targets can be mathematically distinguished from Earth's background noise (using a conservative 250 nT detection threshold).
 
 <p align="center">
   <img src="../../docs/reports/detection_depth_curve.png" alt="Detection Depth Curve" width="100%" />
@@ -99,8 +99,8 @@ To fully characterize the system's operational envelope, we projected the maximu
 ## Section 6: Attitude Tracking & AHRS Stability
 | Cycle Count (CC) | Max Pitch Tumble (deg) | Compass Azimuth Drift (deg) |
 |---|---|---|
-| 200 | 126.8 | ± 16.68 |
-| 400 | 129.1 | ± 21.98 |
+| 200 | 126.8 | +/- 16.68 |
+| 400 | 129.1 | +/- 21.98 |
 
 > Proves that the Kabsch algebraic transformation properly isolates the physical orientation of the dual sensors, preventing the compass heading from drifting or rolling when the wand is pitched.
 
@@ -152,7 +152,7 @@ In the plot below, the **Raw Gradient Magnitude** is shown in light gray, with a
 
 ![Pendulum Sweep Gradient Mag](../../docs/reports/real_pin_sweep_ultimate.png)
 
-*(Note: The vertical drops in the green line represent the Azimuth wrapping from 359° back to 0°).*
+*(Note: The vertical drops in the green line represent the Azimuth wrapping from 359 deg back to 0 deg).*
 
 This plot is the definitive proof of the wand's viability:
 1. **Total Earth Immunity:** While sweeping far away from the pin (1850s to 2050s), the Azimuth (green) swings wildly back and forth across a 180-degree arc. Despite undergoing massive physical rotations inside the Earth's magnetic field, the Gradient Magnitude (blue) remains perfectly flat. The dual-sensor hardware and software gradient completely rejects the false signals that would otherwise plague a single-sensor magnetometer.

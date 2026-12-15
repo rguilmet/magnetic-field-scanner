@@ -233,7 +233,7 @@
 
 ### Changed
 
-- **UI Redesign (Main Screen):** Shrunk the scan button and moved it left to make room for a new unified TARE button. The new Tare button cycles smoothly through `RAW` ➔ `TARE` (Manual) ➔ `AUTO`.
+- **UI Redesign (Main Screen):** Shrunk the scan button and moved it left to make room for a new unified TARE button. The new Tare button cycles smoothly through `RAW` -> `TARE` (Manual) -> `AUTO`.
 
 - **UI Redesign (Calibration Screen):** Cleaned up Tile 2 by removing old tare switches. Replaced the intrusive message box popups with an embedded `cal_progress_bar` and `cal_status_label`.
 
